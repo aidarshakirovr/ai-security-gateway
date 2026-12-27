@@ -1,0 +1,228 @@
+{
+  "uid": "aisg-security-overview",
+  "title": "AI Security Gateway — Security & OPS Overview",
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Запросы к чату (уникальные request_id)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COUNT(DISTINCT request_id) AS value FROM audit_events WHERE stage IN ('policy','quota','input_security','model_call','model','output_security','output') AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Блокировки политики (вход/выход, без дублей)",
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COUNT(DISTINCT request_id) AS value FROM audit_events WHERE decision = 'deny' AND stage IN ('policy','input_security','output_security') AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Секреты (всего совпадений)",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COALESCE(SUM(secret_matches_count), 0) AS value FROM audit_events WHERE stage IN ('input_security','output_security','mcp_output_security') AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Замены ПДн (всего фрагментов)",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COALESCE(SUM(pii_masked_count), 0) AS value FROM audit_events WHERE stage IN ('input_security','output_security','mcp_output_security') AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Запреты MCP (уникальные ID операций)",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COUNT(DISTINCT request_id) AS value FROM audit_events WHERE stage LIKE 'mcp_%' AND decision = 'deny' AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Активные пользователи (уникальные субъекты)",
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT COUNT(DISTINCT user_alias) AS value FROM audit_events WHERE stage <> 'policy_admin' AND user_alias NOT IN ('', 'anonymous', 'unknown', 'invalid-alias') AND (stage IN ('policy','quota','input_security','model_call','model','output_security','output') OR stage LIKE 'mcp_%') AND $__timeFilter(timestamp_utc)",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Разделение находок: вход и выход (PostgreSQL)",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "aisg-postgres"
+      },
+      "targets": [
+        {
+          "rawSql": "SELECT CASE WHEN stage = 'input_security' THEN 'input' ELSE 'output' END AS direction, COALESCE(SUM(secret_matches_count), 0) AS secrets, COALESCE(SUM(pii_masked_count), 0) AS pii_masked FROM audit_events WHERE stage IN ('input_security','output_security','mcp_output_security') AND $__timeFilter(timestamp_utc) GROUP BY 1 ORDER BY 1",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Задержка обработки p95 по этапам (Prometheus)",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aisg-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(aisg_request_duration_seconds_bucket[5m])) by (le, stage))",
+          "legendFormat": "p95 {{stage}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Доля отказов и ошибок (Prometheus)",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aisg-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(aisg_decisions_total{decision=\"deny\"}[5m])) / clamp_min(sum(rate(aisg_decisions_total[5m])), 0.001)",
+          "legendFormat": "deny_ratio"
+        },
+        {
+          "expr": "sum(rate(aisg_decisions_total{decision=\"error\"}[5m])) / clamp_min(sum(rate(aisg_decisions_total[5m])), 0.001)",
+          "legendFormat": "error_ratio"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Ошибки зависимостей (Prometheus)",
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aisg-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(aisg_dependency_errors_total[5m])) by (dependency)",
+          "legendFormat": "{{dependency}}"
+        }
+      ]
+    }
+  ]
+}

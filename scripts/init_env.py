@@ -39,6 +39,18 @@ def main() -> None:
             ENV_LOCAL.chmod(0o600)
             env_values["MCP_SERVICE_TOKEN"] = mcp_token
             print("Added generated MCP_SERVICE_TOKEN to existing .env.")
+        if not env_values.get("SESSION_SECRET") or env_values.get("SESSION_SECRET") == "CHANGE_ME_SESSION_SECRET":
+            sess_sec = secrets.token_hex(32)
+            raw_env = raw_env.rstrip() + f"\nSESSION_SECRET={sess_sec}\n"
+            ENV_LOCAL.write_text(raw_env, encoding="utf-8")
+            ENV_LOCAL.chmod(0o600)
+            env_values["SESSION_SECRET"] = sess_sec
+        if not env_values.get("GRAFANA_ADMIN_PASSWORD") or env_values.get("GRAFANA_ADMIN_PASSWORD") == "CHANGE_ME_GRAFANA_ADMIN_PASSWORD":
+            graf_pass = _gen_password(20)
+            raw_env = raw_env.rstrip() + f"\nGRAFANA_HOST_PORT=23000\nGRAFANA_ADMIN_USER=admin\nGRAFANA_ADMIN_PASSWORD={graf_pass}\n"
+            ENV_LOCAL.write_text(raw_env, encoding="utf-8")
+            ENV_LOCAL.chmod(0o600)
+            env_values["GRAFANA_ADMIN_PASSWORD"] = graf_pass
     else:
         pg_pass = _gen_password(20)
         kc_admin_pass = _gen_password(20)
@@ -57,6 +69,8 @@ def main() -> None:
             "CHANGE_ME_ADMIN_PASSWORD": adm_pass,
             "CHANGE_ME_LITELLM_INTERNAL_KEY": litellm_key,
             "CHANGE_ME_MCP_SERVICE_TOKEN": mcp_token,
+            "CHANGE_ME_SESSION_SECRET": secrets.token_hex(32),
+            "CHANGE_ME_GRAFANA_ADMIN_PASSWORD": _gen_password(20),
         }
         content = ENV_EXAMPLE.read_text(encoding="utf-8")
         for placeholder, value in replacements.items():

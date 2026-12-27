@@ -1,0 +1,36 @@
+groups:
+  - name: ai_security_gateway_local_alerts
+    rules:
+      - alert: AISGAuditUnavailable
+        expr: increase(aisg_dependency_errors_total{dependency="audit_db"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          scope: local_only
+        annotations:
+          summary: "Недоступен обязательный журнал аудита PostgreSQL"
+          description: "За последние 5 минут зафиксированы ошибки записи в audit_events (> 0). Шлюз работает в режиме fail-closed."
+
+      - alert: AISGHighErrorRate
+        expr: >
+          sum(rate(aisg_decisions_total{decision="error"}[5m]))
+          / clamp_min(sum(rate(aisg_decisions_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          scope: local_only
+        annotations:
+          summary: "Рост доли ошибок обработки в AI Security Gateway (> 5%)"
+          description: "Доля решений decision=error превысила порог 5% за окно наблюдения 5 минут."
+
+      - alert: AISGHighDenialSpike
+        expr: >
+          sum(rate(aisg_decisions_total{decision="deny"}[5m]))
+          / clamp_min(sum(rate(aisg_decisions_total[5m])), 0.001) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+          scope: local_only
+        annotations:
+          summary: "Повышенная доля блокировок политики (> 25%)"
+          description: "Доля отказов decision=deny превысила 25% за окно наблюдения 5 минут."

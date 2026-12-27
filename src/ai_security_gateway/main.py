@@ -38,6 +38,7 @@ from ai_security_gateway.mcp.proposals import (
     ProposalStore,
 )
 from ai_security_gateway.mcp.registry import ToolRegistry
+from ai_security_gateway.metrics.prometheus import start_internal_metrics_server
 from ai_security_gateway.policy.engine import PolicyEngine
 from ai_security_gateway.policy.manager import (
     InMemoryPolicyStore,
@@ -149,6 +150,8 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         engine = None
         if use_postgres_lifespan:
+            if cfg.metrics_enabled:
+                start_internal_metrics_server(cfg.metrics_port)
             engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
             application.state.db_engine = engine
             if quota_store is None:

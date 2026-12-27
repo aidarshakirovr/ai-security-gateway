@@ -13,6 +13,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ai_security_gateway.db.models import AuditEventRow
+from ai_security_gateway.metrics.prometheus import (
+    observe_audit_metrics,
+    observe_dependency_error,
+)
 
 logger = logging.getLogger("ai_security_gateway.audit")
 
@@ -254,6 +258,13 @@ class AuditRecorder:
             pii_masked_count=pii_masked_count,
         )
         self._events.append(event)
+        observe_audit_metrics(
+            stage=event.stage,
+            decision=event.decision,
+            duration_ms=event.duration_ms,
+            secret_matches_count=event.secret_matches_count,
+            pii_masked_count=event.pii_masked_count,
+        )
         _emit_structured_log(event)
         return event
 
@@ -362,8 +373,16 @@ class PostgresAuditRecorder:
                 session.add(row)
                 await session.commit()
         except Exception as exc:
+            observe_dependency_error("audit_db")
             raise AuditWriteError("Failed to persist audit event to PostgreSQL") from exc
 
+        observe_audit_metrics(
+            stage=event.stage,
+            decision=event.decision,
+            duration_ms=event.duration_ms,
+            secret_matches_count=event.secret_matches_count,
+            pii_masked_count=event.pii_masked_count,
+        )
         _emit_structured_log(event)
         return event
 
