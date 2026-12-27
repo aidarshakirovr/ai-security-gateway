@@ -72,7 +72,7 @@ def main() -> None:
     for placeholder, value in realm_replacements.items():
         realm_text = realm_text.replace(placeholder, value)
     REALM_OUTPUT.write_text(realm_text, encoding="utf-8")
-    REALM_OUTPUT.chmod(0o600)
+    REALM_OUTPUT.chmod(0o644)
     print("Rendered local config/keycloak/realm-ai-gateway.json (gitignored).")
 
 

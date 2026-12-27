@@ -74,8 +74,14 @@ class JWKSVerifier:
                 raise JWKSUnavailableError()
             parsed: dict[str, PyJWK] = {}
             for key_data in keys:
-                if isinstance(key_data, dict) and key_data.get("kid"):
-                    parsed[str(key_data["kid"])] = PyJWK.from_dict(key_data)
+                if not isinstance(key_data, dict) or not key_data.get("kid"):
+                    continue
+                if key_data.get("use") not in (None, "sig"):
+                    continue
+                key_alg = key_data.get("alg")
+                if key_alg is not None and key_alg not in self._allowed_algorithms:
+                    continue
+                parsed[str(key_data["kid"])] = PyJWK.from_dict(key_data)
             if not parsed:
                 raise JWKSUnavailableError()
             self._keys_by_kid = parsed

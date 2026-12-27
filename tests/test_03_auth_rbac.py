@@ -7,10 +7,10 @@ import time
 import httpx
 import jwt
 import pytest
-from tests.conftest import TEST_AUDIENCE, TEST_ISSUER, TokenFactory
 
 from ai_security_gateway.adapters.simulator import SimulatorAdapter
 from ai_security_gateway.main import create_app
+from tests.conftest import TEST_AUDIENCE, TEST_ISSUER, TokenFactory
 
 VALID_CHAT_BODY = {
     "model": "local-chat",
@@ -183,7 +183,7 @@ async def test_id_token_nbf_and_disallowed_algorithm_rejected(
             "exp": int(time.time()) + 300,
             "realm_access": {"roles": ["employee"]},
         },
-        "symmetric-secret-for-test-only",
+        "symmetric-secret-for-test-only-32bytes!",
         algorithm="HS256",
         headers={"kid": "test-rsa-key-1"},
     )

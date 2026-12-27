@@ -102,7 +102,7 @@ async def test_unicode_fullwidth_pii_masked_and_ambiguous_span_blocked(
     sim = SimulatorAdapter()
     app = create_app(adapter=sim, jwks_client=token_factory.make_verifier())
     tok = token_factory.mint_token(roles=["employee"])
-    # '\u248e' is '⒎' -> NFKC '7.'. Phone regex matches '89991234567' ending INSIDE '⒎' -> ambiguous!
+    # '\u248e' is '⒎' -> NFKC '7.'. Match '89991234567' ends inside '⒎' -> ambiguous!
     ambiguous_phone = "Номер 8999123456\u248e"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://testserver"
