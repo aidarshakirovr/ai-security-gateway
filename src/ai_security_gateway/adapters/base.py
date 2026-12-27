@@ -40,6 +40,10 @@ class ModelAdapterUnavailableError(ModelAdapterError):
     """Raised when the model backend is unreachable or returns an error."""
 
 
+class ModelAdapterFormatError(ModelAdapterError):
+    """Raised when the model backend returns a malformed or disallowed response format."""
+
+
 class ModelAdapter(Protocol):
     async def generate(self, request: AdapterRequest) -> AdapterResponse:
         ...

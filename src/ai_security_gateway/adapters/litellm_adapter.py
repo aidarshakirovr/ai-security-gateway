@@ -10,6 +10,7 @@ import httpx
 from ai_security_gateway.adapters.base import (
     AdapterRequest,
     AdapterResponse,
+    ModelAdapterFormatError,
     ModelAdapterTimeoutError,
     ModelAdapterUnavailableError,
 )
@@ -97,7 +98,7 @@ class LiteLLMAdapter:
             if not isinstance(content, str):
                 raise ValueError("Invalid content type")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise ModelAdapterUnavailableError(
+            raise ModelAdapterFormatError(
                 "Model backend returned invalid response format"
             ) from exc
 

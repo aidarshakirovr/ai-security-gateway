@@ -11,12 +11,15 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ai_security_gateway.adapters.base import (
+    ModelAdapterError,
+    ModelAdapterFormatError,
     ModelAdapterTimeoutError,
     ModelAdapterUnavailableError,
 )
 from ai_security_gateway.auth.dependencies import require_authenticated_user
 from ai_security_gateway.auth.models import AuthenticatedUser
 from ai_security_gateway.errors import GatewayError
+from ai_security_gateway.security.output_guard import validate_and_sanitize_output
 from ai_security_gateway.security.sanitizer import sanitize_chat_request
 
 router = APIRouter(tags=["chat"])
@@ -192,7 +195,23 @@ async def chat_completions(
             reason_code="MODEL_TIMEOUT",
             message="Превышено время ожидания ответа от локальной модели.",
         ) from exc
-    except ModelAdapterUnavailableError as exc:
+    except ModelAdapterFormatError as exc:
+        await audit.record(
+            request_id=request_id,
+            user_alias=user.alias,
+            model_alias=payload.model,
+            stage="output_security",
+            decision="deny",
+            reason_code="INVALID_MODEL_RESPONSE",
+            policy_version=version_tag,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        raise GatewayError(
+            status_code=502,
+            reason_code="INVALID_MODEL_RESPONSE",
+            message="Ответ модели не соответствует допустимому формату.",
+        ) from exc
+    except (ModelAdapterUnavailableError, ModelAdapterError) as exc:
         await audit.record(
             request_id=request_id,
             user_alias=user.alias,
@@ -209,26 +228,33 @@ async def chat_completions(
             message="Локальная модель временно недоступна.",
         ) from exc
 
-    # 6. Enforce maximum response length
-    content = resp.content
-    if len(content) > settings.max_response_chars:
+    # 6. Untrusted output inspection: format/size, strip provider fields, secrets, PII
+    try:
+        safe_output = validate_and_sanitize_output(
+            resp,
+            expected_model_alias=payload.model,
+            max_response_chars=settings.max_response_chars,
+            block_secrets=sec_cfg.block_secrets,
+            do_mask_pii=sec_cfg.mask_pii,
+            allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+            secret_inspector=inspector,
+        )
+    except GatewayError as exc:
         await audit.record(
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
-            stage="output",
-            decision="deny",
-            reason_code="RESPONSE_TOO_LARGE",
+            stage="output_security",
+            decision="error" if exc.status_code >= 500 else "deny",
+            reason_code=exc.reason_code,
             policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
-        raise GatewayError(
-            status_code=502,
-            reason_code="RESPONSE_TOO_LARGE",
-            message="Ответ модели превысил допустимый размер.",
-        )
+        raise
 
-    reason = "MASKED" if sanitized.masked_counts else "ALLOWED"
+    reason = (
+        "MASKED" if (sanitized.masked_counts or safe_output.masked_counts) else "ALLOWED"
+    )
     await audit.record(
         request_id=request_id,
         user_alias=user.alias,
@@ -243,12 +269,12 @@ async def chat_completions(
     return {
         "id": request_id,
         "object": "chat.completion",
-        "model": resp.model_alias,
+        "model": payload.model,
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": resp.finish_reason,
+                "message": {"role": "assistant", "content": safe_output.content},
+                "finish_reason": safe_output.finish_reason,
             }
         ],
     }
