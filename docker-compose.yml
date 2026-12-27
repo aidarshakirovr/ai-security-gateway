@@ -1,0 +1,146 @@
+name: aisg
+
+networks:
+  aisg-edge-net:
+    driver: bridge
+  aisg-db-net:
+    driver: bridge
+    internal: true
+  aisg-model-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  aisg_pg_data:
+  aisg_ollama_data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ai_gateway}
+      POSTGRES_USER: ${POSTGRES_USER:-aisg_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - aisg_pg_data:/var/lib/postgresql/data
+    networks:
+      - aisg-db-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aisg_app} -d ${POSTGRES_DB:-ai_gateway}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ./config/keycloak/realm-ai-gateway.json:/opt/keycloak/data/import/realm-ai-gateway.json:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-28080}:8080"
+    networks:
+      - aisg-edge-net
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  gateway-sim:
+    profiles: ["sim"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MODEL_ADAPTER: simulator
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aisg_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_gateway}
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-ai-gateway}/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://127.0.0.1:${KEYCLOAK_HOST_PORT:-28080}/realms/${KEYCLOAK_REALM:-ai-gateway}
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-28000}:8000"
+    networks:
+      - aisg-edge-net
+      - aisg-db-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    profiles: ["local"]
+    image: ollama/ollama:0.5.7
+    restart: unless-stopped
+    environment:
+      OLLAMA_NOHISTORY: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - aisg_ollama_data:/root/.ollama
+    networks:
+      - aisg-model-net
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  litellm:
+    profiles: ["local"]
+    image: ghcr.io/berriai/litellm:main-v1.57.4
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      LITELLM_TELEMETRY: "False"
+      DO_NOT_TRACK: "1"
+      SCARF_NO_ANALYTICS: "true"
+    volumes:
+      - ./config/litellm/config.yaml:/app/config.yaml:ro
+    networks:
+      - aisg-model-net
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  gateway-local:
+    profiles: ["local"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MODEL_ADAPTER: litellm
+      LITELLM_BASE_URL: http://litellm:4000
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aisg_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_gateway}
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-ai-gateway}/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://127.0.0.1:${KEYCLOAK_HOST_PORT:-28080}/realms/${KEYCLOAK_REALM:-ai-gateway}
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-28000}:8000"
+    networks:
+      - aisg-edge-net
+      - aisg-db-net
+      - aisg-model-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      litellm:
+        condition: service_started

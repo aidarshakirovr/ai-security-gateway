@@ -1,0 +1,27 @@
+version: "1.0.0"
+models:
+  local-chat:
+    enabled: true
+    max_response_tokens: 1024
+roles:
+  employee:
+    allowed_models:
+      - local-chat
+    allowed_tools: []
+    rate_limit_per_minute: 10
+  auditor:
+    allowed_models: []
+    allowed_tools: []
+    can_read_audit: true
+    rate_limit_per_minute: 0
+  admin:
+    allowed_models: []
+    allowed_tools: []
+    can_manage_policies: true
+    rate_limit_per_minute: 0
+security:
+  block_secrets: true
+  mask_pii: true
+  allowed_pii_categories:
+    - EMAIL
+    - PHONE

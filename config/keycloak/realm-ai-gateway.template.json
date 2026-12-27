@@ -1,0 +1,144 @@
+{
+  "realm": "ai-gateway",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "employee",
+        "description": "Сотрудник: доступ к локальному чату local-chat"
+      },
+      {
+        "name": "auditor",
+        "description": "Аудитор: чтение обезличенного журнала аудита без права чата"
+      },
+      {
+        "name": "admin",
+        "description": "Администратор: управление политиками без права чата"
+      },
+      {
+        "name": "tickets:read",
+        "description": "Раздельное право чтения собственных заявок через MCP"
+      },
+      {
+        "name": "tickets:draft",
+        "description": "Раздельное право создания черновиков заявок через MCP с подтверждением"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "ai-gateway-ui",
+      "name": "AI Security Gateway Browser UI",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:28000/auth/callback",
+        "http://localhost:28000/auth/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:28000",
+        "http://localhost:28000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "api-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "ai-gateway-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "ai-gateway-api",
+      "name": "AI Security Gateway API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-employee",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Employee",
+      "email": "employee@demo.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__DEMO_EMPLOYEE_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["employee", "tickets:read", "tickets:draft"]
+    },
+    {
+      "username": "demo-employee-2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Second",
+      "lastName": "Employee",
+      "email": "employee2@demo.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__DEMO_EMPLOYEE_2_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["employee", "tickets:read"]
+    },
+    {
+      "username": "demo-auditor",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Auditor",
+      "email": "auditor@demo.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__DEMO_AUDITOR_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["auditor"]
+    },
+    {
+      "username": "demo-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "email": "admin@demo.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__DEMO_ADMIN_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["admin"]
+    }
+  ]
+}
