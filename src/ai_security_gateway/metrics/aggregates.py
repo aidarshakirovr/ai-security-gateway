@@ -184,8 +184,8 @@ SELECT
               OR stage LIKE 'mcp_%')
         THEN user_alias END) AS active_users
 FROM audit_events
-WHERE (:from_utc IS NULL OR timestamp_utc >= :from_utc)
-  AND timestamp_utc <= :to_utc
+WHERE (CAST(:from_utc AS TIMESTAMPTZ) IS NULL OR timestamp_utc >= CAST(:from_utc AS TIMESTAMPTZ))
+  AND timestamp_utc <= CAST(:to_utc AS TIMESTAMPTZ)
 """
 
 
