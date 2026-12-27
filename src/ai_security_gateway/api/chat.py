@@ -16,6 +16,7 @@ from ai_security_gateway.adapters.base import (
     ModelAdapterTimeoutError,
     ModelAdapterUnavailableError,
 )
+from ai_security_gateway.audit.logger import AuditStore, AuditWriteError
 from ai_security_gateway.auth.dependencies import require_authenticated_user
 from ai_security_gateway.auth.models import AuthenticatedUser
 from ai_security_gateway.errors import GatewayError
@@ -43,6 +44,40 @@ class ChatCompletionRequest(BaseModel):
     model: str = Field(min_length=1, max_length=64)
     messages: list[ChatMessageInput] = Field(min_length=1)
     stream: Literal[False] = False
+
+
+async def _record_mandatory_audit(
+    audit: AuditStore,
+    *,
+    request_id: str,
+    user_alias: str,
+    model_alias: str,
+    stage: str,
+    decision: str,
+    reason_code: str,
+    policy_version: str,
+    duration_ms: int,
+) -> None:
+    try:
+        await audit.record(
+            request_id=request_id,
+            user_alias=user_alias,
+            model_alias=model_alias,
+            stage=stage,
+            decision=decision,
+            reason_code=reason_code,
+            policy_version=policy_version,
+            duration_ms=duration_ms,
+        )
+    except AuditWriteError as exc:
+        raise GatewayError(
+            status_code=503,
+            reason_code="AUDIT_UNAVAILABLE",
+            message=(
+                "Обязательный журнал аудита недоступен. "
+                "Обработка и выдача результата остановлены."
+            ),
+        ) from exc
 
 
 def _validate_dialog_limits(
@@ -99,7 +134,8 @@ async def chat_completions(
     decision = policy_engine.evaluate_chat_access(user.roles, payload.model)
     version_tag = f"{decision.policy_version}/{inspector.rules_version}"
     if not decision.allowed:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -127,7 +163,8 @@ async def chat_completions(
         limit=quota_limit,
     )
     if not quota_result.allowed:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -159,7 +196,8 @@ async def chat_completions(
             secret_inspector=inspector,
         )
     except GatewayError as exc:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -171,7 +209,20 @@ async def chat_completions(
         )
         raise
 
-    # 5. Call model adapter strictly with the verified clean request object
+    # 5. Record start of allowed operation BEFORE invoking the model (mandatory audit)
+    await _record_mandatory_audit(
+        audit,
+        request_id=request_id,
+        user_alias=user.alias,
+        model_alias=payload.model,
+        stage="model_call",
+        decision="started",
+        reason_code="MODEL_CALL_STARTED",
+        policy_version=version_tag,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
+
+    # 6. Call model adapter strictly with the verified clean request object
     semaphore: asyncio.Semaphore = request.app.state.model_semaphore
     try:
         async with semaphore:
@@ -180,7 +231,8 @@ async def chat_completions(
                 timeout=settings.model_timeout_seconds,
             )
     except (TimeoutError, ModelAdapterTimeoutError) as exc:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -196,7 +248,8 @@ async def chat_completions(
             message="Превышено время ожидания ответа от локальной модели.",
         ) from exc
     except ModelAdapterFormatError as exc:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -212,7 +265,8 @@ async def chat_completions(
             message="Ответ модели не соответствует допустимому формату.",
         ) from exc
     except (ModelAdapterUnavailableError, ModelAdapterError) as exc:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -240,7 +294,8 @@ async def chat_completions(
             secret_inspector=inspector,
         )
     except GatewayError as exc:
-        await audit.record(
+        await _record_mandatory_audit(
+            audit,
             request_id=request_id,
             user_alias=user.alias,
             model_alias=payload.model,
@@ -255,11 +310,12 @@ async def chat_completions(
     reason = (
         "MASKED" if (sanitized.masked_counts or safe_output.masked_counts) else "ALLOWED"
     )
-    await audit.record(
+    await _record_mandatory_audit(
+        audit,
         request_id=request_id,
         user_alias=user.alias,
         model_alias=payload.model,
-        stage="model",
+        stage="model_call",
         decision="allow",
         reason_code=reason,
         policy_version=version_tag,

@@ -39,8 +39,9 @@ async def list_audit_events(
     _user: Annotated[AuthenticatedUser, Depends(require_auditor)],
 ) -> dict[str, object]:
     recorder = request.app.state.audit_recorder
+    events = await recorder.list_events(limit=200)
     return {
-        "count": len(recorder.events),
+        "count": len(events),
         "events": [
             {
                 "timestamp_utc": e.timestamp_utc.isoformat(),
@@ -53,7 +54,7 @@ async def list_audit_events(
                 "policy_version": e.policy_version,
                 "duration_ms": e.duration_ms,
             }
-            for e in recorder.events
+            for e in events
         ],
     }
 

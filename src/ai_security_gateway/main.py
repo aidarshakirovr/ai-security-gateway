@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from ai_security_gateway.adapters.simulator import SimulatorAdapter
 from ai_security_gateway.api.admin import router as admin_router
 from ai_security_gateway.api.chat import router as chat_router
 from ai_security_gateway.api.health import router as health_router
-from ai_security_gateway.audit.logger import AuditRecorder
+from ai_security_gateway.audit.logger import AuditRecorder, AuditStore, PostgresAuditRecorder
 from ai_security_gateway.auth.jwks import JWKSVerifier
 from ai_security_gateway.config import Settings, get_settings
 from ai_security_gateway.db.base import check_database_health, create_engine_and_sessionmaker
@@ -119,7 +120,7 @@ def create_app(
     jwks_client: JWKSVerifier | None = None,
     policy_engine: PolicyEngine | None = None,
     quota_store: QuotaStore | None = None,
-    audit_recorder: AuditRecorder | None = None,
+    audit_recorder: AuditStore | None = None,
     security_inspector: SecretInspector | None = None,
     db_health_check: Callable[[], Awaitable[bool]] | None = None,
     use_postgres_lifespan: bool = False,
@@ -129,10 +130,13 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         engine = None
-        if use_postgres_lifespan and quota_store is None:
+        if use_postgres_lifespan:
             engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
             application.state.db_engine = engine
-            application.state.quota_store = PostgresQuotaStore(session_factory)
+            if quota_store is None:
+                application.state.quota_store = PostgresQuotaStore(session_factory)
+            if audit_recorder is None:
+                application.state.audit_recorder = PostgresAuditRecorder(session_factory)
             if db_health_check is None:
                 application.state.db_health_check = lambda: check_database_health(engine)
         try:
@@ -141,9 +145,14 @@ def create_app(
             if engine is not None:
                 await engine.dispose()
 
+    # Disable verbose HTTP/DB payload logging across libraries
+    for noisy_logger in ("httpx", "httpcore", "sqlalchemy.engine", "uvicorn.access"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+
     app = FastAPI(
         title="AI Security Gateway",
         version="0.1.0",
+        debug=False,
         docs_url="/docs",
         redoc_url=None,
         lifespan=lifespan,
@@ -228,6 +237,16 @@ def create_app(
     async def handle_http_exception(request: Request, exc: HTTPException) -> JSONResponse:
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
         return http_exception_to_safe_response(exc, request_id)
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, _exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+        return error_response(
+            status_code=500,
+            reason_code="INTERNAL_ERROR",
+            message="Внутренняя ошибка шлюза. Повторите попытку позже.",
+            request_id=request_id,
+        )
 
     app.include_router(health_router)
     app.include_router(chat_router)

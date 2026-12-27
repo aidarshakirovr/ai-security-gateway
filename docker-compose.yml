@@ -88,6 +88,7 @@ services:
     restart: unless-stopped
     environment:
       OLLAMA_NOHISTORY: "1"
+      OLLAMA_DEBUG: "false"
       DO_NOT_TRACK: "1"
     volumes:
       - aisg_ollama_data:/root/.ollama
@@ -107,6 +108,7 @@ services:
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       LITELLM_TELEMETRY: "False"
+      LITELLM_LOG: "ERROR"
       DO_NOT_TRACK: "1"
       SCARF_NO_ANALYTICS: "true"
     volumes:
