@@ -83,6 +83,7 @@ async def chat_completions(
     policy_engine = request.app.state.policy_engine
     audit = request.app.state.audit_recorder
     settings = request.app.state.settings
+    inspector = request.app.state.security_inspector
 
     # 1. Validate dialog-level contract rules across full history
     _validate_dialog_limits(
@@ -93,6 +94,7 @@ async def chat_completions(
 
     # 2. Policy & RBAC check
     decision = policy_engine.evaluate_chat_access(user.roles, payload.model)
+    version_tag = f"{decision.policy_version}/{inspector.rules_version}"
     if not decision.allowed:
         await audit.record(
             request_id=request_id,
@@ -101,7 +103,7 @@ async def chat_completions(
             stage="policy",
             decision="deny",
             reason_code=decision.reason_code,
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise GatewayError(
@@ -129,7 +131,7 @@ async def chat_completions(
             stage="quota",
             decision="deny",
             reason_code="RATE_LIMIT_EXCEEDED",
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise GatewayError(
@@ -151,6 +153,7 @@ async def chat_completions(
             block_secrets=sec_cfg.block_secrets,
             do_mask_pii=sec_cfg.mask_pii,
             allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+            secret_inspector=inspector,
         )
     except GatewayError as exc:
         await audit.record(
@@ -158,9 +161,9 @@ async def chat_completions(
             user_alias=user.alias,
             model_alias=payload.model,
             stage="input_security",
-            decision="deny",
+            decision="error" if exc.status_code >= 500 else "deny",
             reason_code=exc.reason_code,
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise
@@ -181,7 +184,7 @@ async def chat_completions(
             stage="model",
             decision="error",
             reason_code="MODEL_TIMEOUT",
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise GatewayError(
@@ -197,7 +200,7 @@ async def chat_completions(
             stage="model",
             decision="error",
             reason_code="MODEL_UNAVAILABLE",
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise GatewayError(
@@ -216,7 +219,7 @@ async def chat_completions(
             stage="output",
             decision="deny",
             reason_code="RESPONSE_TOO_LARGE",
-            policy_version=decision.policy_version,
+            policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
         )
         raise GatewayError(
@@ -233,7 +236,7 @@ async def chat_completions(
         stage="model",
         decision="allow",
         reason_code=reason,
-        policy_version=decision.policy_version,
+        policy_version=version_tag,
         duration_ms=int((time.monotonic() - start) * 1000),
     )
 

@@ -30,6 +30,7 @@ from ai_security_gateway.errors import (
 )
 from ai_security_gateway.policy.engine import PolicyEngine
 from ai_security_gateway.quota.store import InMemoryQuotaStore, PostgresQuotaStore, QuotaStore
+from ai_security_gateway.security.secrets import SecretInspector
 
 
 class RequestBodySizeLimitMiddleware:
@@ -119,6 +120,7 @@ def create_app(
     policy_engine: PolicyEngine | None = None,
     quota_store: QuotaStore | None = None,
     audit_recorder: AuditRecorder | None = None,
+    security_inspector: SecretInspector | None = None,
     db_health_check: Callable[[], Awaitable[bool]] | None = None,
     use_postgres_lifespan: bool = False,
 ) -> FastAPI:
@@ -168,6 +170,9 @@ def create_app(
         )
     app.state.quota_store = quota_store or InMemoryQuotaStore()
     app.state.audit_recorder = audit_recorder or AuditRecorder()
+    app.state.security_inspector = (
+        security_inspector if security_inspector is not None else SecretInspector()
+    )
     app.state.db_health_check = db_health_check
     app.state.model_semaphore = asyncio.Semaphore(cfg.max_concurrent_model_calls)
 
