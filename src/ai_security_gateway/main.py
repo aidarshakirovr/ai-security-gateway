@@ -165,6 +165,7 @@ def create_app(
                 application.state.policy_manager = PolicyManager(
                     application.state.policy_engine, pg_policy_store
                 )
+                await application.state.policy_manager.load_active()
             if db_health_check is None:
                 application.state.db_health_check = lambda: check_database_health(engine)
         try:

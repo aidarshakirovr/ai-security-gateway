@@ -511,6 +511,15 @@ class PolicyManager:
         if self._engine.is_loaded:
             await self._store.ensure_seeded(self._engine.document)
 
+    async def load_active(self) -> None:
+        """Restore the active published policy from the store after a restart."""
+        await self.ensure_ready()
+        for record in await self._store.list_versions():
+            if record.is_active:
+                doc = PolicyDocument.model_validate(yaml.safe_load(record.content_yaml))
+                self._engine.update_document(doc)
+                return
+
     def compare(self, candidate: PolicyDocument) -> PolicyComparison:
         validate_candidate_policy(candidate)
         current = self._engine.document

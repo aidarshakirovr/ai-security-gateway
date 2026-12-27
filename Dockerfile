@@ -18,9 +18,10 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 
 RUN uv sync --frozen --no-dev --no-editable \
+    && pip uninstall -y uv \
     && chown -R aisg:aisg /app
 
-USER aisg
+USER 10001:10001
 
 EXPOSE 8000
 

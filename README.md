@@ -31,8 +31,18 @@
 
 ## Быстрый старт
 
+Требования: Linux, Docker Engine + Docker Compose v2, Python 3.12, uv. Память: около 2 ГБ для профиля `sim`, около 3 ГБ для `sim` + `ops` (Prometheus, Grafana), около 6 ГБ для профиля `local` с Ollama (`qwen2.5:0.5b`). Облачные ключи моделей не нужны.
+
 ```bash
-uv sync
-uv run python scripts/init_env.py
-uv run pytest
+make setup       # uv sync --frozen + генерация локального .env со случайными паролями
+make up          # профиль sim: PostgreSQL, Keycloak, MCP, шлюз с имитатором; миграции Alembic
+make up-ops      # дополнительно Prometheus и Grafana (http://127.0.0.1:23000)
+make test        # ruff, mypy, pytest + интеграционные тесты на одноразовой БД
+make demo        # демонстрационный сценарий на синтетических данных
+make demo-local  # тот же сценарий с реальной локальной моделью (make up-local)
+make down        # остановка стенда без удаления томов (данные сохраняются)
 ```
+
+Порты только на `127.0.0.1`: шлюз `28000`, Keycloak `28080`, Grafana `23000`. Метрики Prometheus (`9100`) доступны только во внутренней сети `aisg-ops-net`.
+
+Проверка поставки: `make supply-chain` (pip-audit, gitleaks, hadolint, actionlint, Trivy, SBOM Syft). Единственное исключение описано в `docs/supply_chain.md`.

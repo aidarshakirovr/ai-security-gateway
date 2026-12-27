@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+.git/
+**/__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+config/keycloak/realm-ai-gateway.json
+*.pem
+*.key

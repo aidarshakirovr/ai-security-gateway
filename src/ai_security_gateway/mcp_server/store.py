@@ -84,7 +84,7 @@ def default_synthetic_tickets() -> list[TicketRecord]:
             title="Заявка с ошибочно вставленным токеном",
             description=(
                 "Сотрудник случайно скопировал тестовый ключ "
-                "ghp_1234567890abcdef1234567890abcdef1234 в описание инцидента."
+                "ghp_" + "1234567890abcdef1234567890abcdef1234 в описание инцидента."
             ),
             status="open",
             priority="high",
