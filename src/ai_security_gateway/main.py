@@ -31,6 +31,11 @@ from ai_security_gateway.errors import (
     http_exception_to_safe_response,
 )
 from ai_security_gateway.mcp.client import MCPClientProtocol, MCPTicketsClient
+from ai_security_gateway.mcp.proposals import (
+    InMemoryProposalStore,
+    PostgresProposalStore,
+    ProposalStore,
+)
 from ai_security_gateway.mcp.registry import ToolRegistry
 from ai_security_gateway.policy.engine import PolicyEngine
 from ai_security_gateway.quota.store import InMemoryQuotaStore, PostgresQuotaStore, QuotaStore
@@ -127,6 +132,7 @@ def create_app(
     security_inspector: SecretInspector | None = None,
     tool_registry: ToolRegistry | None = None,
     mcp_client: MCPClientProtocol | None = None,
+    proposal_store: ProposalStore | None = None,
     db_health_check: Callable[[], Awaitable[bool]] | None = None,
     use_postgres_lifespan: bool = False,
 ) -> FastAPI:
@@ -142,6 +148,8 @@ def create_app(
                 application.state.quota_store = PostgresQuotaStore(session_factory)
             if audit_recorder is None:
                 application.state.audit_recorder = PostgresAuditRecorder(session_factory)
+            if proposal_store is None:
+                application.state.proposal_store = PostgresProposalStore(session_factory)
             if db_health_check is None:
                 application.state.db_health_check = lambda: check_database_health(engine)
         try:
@@ -200,6 +208,7 @@ def create_app(
         timeout_seconds=cfg.mcp_timeout_seconds,
         max_result_chars=cfg.mcp_max_result_chars,
     )
+    app.state.proposal_store = proposal_store or InMemoryProposalStore()
     app.state.db_health_check = db_health_check
     app.state.model_semaphore = asyncio.Semaphore(cfg.max_concurrent_model_calls)
 

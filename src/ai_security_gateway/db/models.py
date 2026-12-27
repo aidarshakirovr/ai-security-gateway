@@ -61,3 +61,38 @@ class PolicyVersionRow(Base):
         nullable=False,
         default=lambda: datetime.now(UTC),
     )
+
+
+class ToolProposalRow(Base):
+    """Short-lived MCP action confirmation proposal.
+
+    Temporary sanitized_arguments_json is wiped (set to NULL) upon completion,
+    cancellation, rejection, failure, or expiration.
+    """
+
+    __tablename__ = "tool_proposals"
+
+    proposal_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    user_subject: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    user_alias: Mapped[str] = mapped_column(String(128), nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    sanitized_arguments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    arguments_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    policy_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    result_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    expires_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+    completed_at_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
