@@ -7,7 +7,9 @@ roles:
   employee:
     allowed_models:
       - local-chat
-    allowed_tools: []
+    allowed_tools:
+      - tickets.read
+      - tickets.create_draft
     rate_limit_per_minute: 10
   auditor:
     allowed_models: []

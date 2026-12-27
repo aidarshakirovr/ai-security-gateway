@@ -45,6 +45,14 @@ class Settings(BaseSettings):
     # Policy file
     policy_path: Path = Path("config/policies/default_policy.yaml")
 
+    # MCP Tickets server (internal network only, service-to-service token)
+    mcp_tools_config_path: Path = Path("config/mcp/tools.yaml")
+    mcp_tickets_base_url: str = "http://mcp-tickets:8100"
+    mcp_service_token: str = ""
+    mcp_timeout_seconds: float = Field(default=10.0, gt=0.1)
+    mcp_max_result_chars: int = Field(default=4000, ge=128)
+    mcp_proposal_ttl_seconds: int = Field(default=300, ge=5, le=3600)
+
     # API limits
     max_request_body_bytes: int = Field(default=32768, ge=256)
     max_messages: int = Field(default=20, ge=1)

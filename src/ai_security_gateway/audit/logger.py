@@ -41,6 +41,13 @@ ALLOWED_STAGES: frozenset[str] = frozenset(
         "output_security",
         "output",
         "audit",
+        "mcp_policy",
+        "mcp_schema",
+        "mcp_object_authz",
+        "mcp_proposal",
+        "mcp_confirm",
+        "mcp_call",
+        "mcp_output_security",
     }
 )
 

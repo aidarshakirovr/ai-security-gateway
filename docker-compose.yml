@@ -53,6 +53,26 @@ services:
       timeout: 5s
       retries: 20
 
+  mcp-tickets:
+    profiles: ["sim", "local"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/app/.venv/bin/python", "-m", "ai_security_gateway.mcp_server"]
+    restart: unless-stopped
+    environment:
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8100"
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env}
+      MCP_TICKETS_DATA_FILE: /tmp/aisg_mcp_tickets.json
+    networks:
+      - aisg-model-net
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   gateway-sim:
     profiles: ["sim"]
     build:
@@ -66,15 +86,20 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aisg_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_gateway}
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-ai-gateway}/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://127.0.0.1:${KEYCLOAK_HOST_PORT:-28080}/realms/${KEYCLOAK_REALM:-ai-gateway}
+      MCP_TICKETS_BASE_URL: http://mcp-tickets:8100
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env}
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-28000}:8000"
     networks:
       - aisg-edge-net
       - aisg-db-net
+      - aisg-model-net
     depends_on:
       postgres:
         condition: service_healthy
       keycloak:
+        condition: service_healthy
+      mcp-tickets:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
@@ -133,6 +158,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aisg_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_gateway}
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-ai-gateway}/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://127.0.0.1:${KEYCLOAK_HOST_PORT:-28080}/realms/${KEYCLOAK_REALM:-ai-gateway}
+      MCP_TICKETS_BASE_URL: http://mcp-tickets:8100
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env}
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-28000}:8000"
     networks:
@@ -143,6 +170,8 @@ services:
       postgres:
         condition: service_healthy
       keycloak:
+        condition: service_healthy
+      mcp-tickets:
         condition: service_healthy
       litellm:
         condition: service_started

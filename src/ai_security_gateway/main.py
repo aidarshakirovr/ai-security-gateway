@@ -20,6 +20,7 @@ from ai_security_gateway.adapters.simulator import SimulatorAdapter
 from ai_security_gateway.api.admin import router as admin_router
 from ai_security_gateway.api.chat import router as chat_router
 from ai_security_gateway.api.health import router as health_router
+from ai_security_gateway.api.tools import router as tools_router
 from ai_security_gateway.audit.logger import AuditRecorder, AuditStore, PostgresAuditRecorder
 from ai_security_gateway.auth.jwks import JWKSVerifier
 from ai_security_gateway.config import Settings, get_settings
@@ -29,6 +30,8 @@ from ai_security_gateway.errors import (
     error_response,
     http_exception_to_safe_response,
 )
+from ai_security_gateway.mcp.client import MCPClientProtocol, MCPTicketsClient
+from ai_security_gateway.mcp.registry import ToolRegistry
 from ai_security_gateway.policy.engine import PolicyEngine
 from ai_security_gateway.quota.store import InMemoryQuotaStore, PostgresQuotaStore, QuotaStore
 from ai_security_gateway.security.secrets import SecretInspector
@@ -122,6 +125,8 @@ def create_app(
     quota_store: QuotaStore | None = None,
     audit_recorder: AuditStore | None = None,
     security_inspector: SecretInspector | None = None,
+    tool_registry: ToolRegistry | None = None,
+    mcp_client: MCPClientProtocol | None = None,
     db_health_check: Callable[[], Awaitable[bool]] | None = None,
     use_postgres_lifespan: bool = False,
 ) -> FastAPI:
@@ -181,6 +186,19 @@ def create_app(
     app.state.audit_recorder = audit_recorder or AuditRecorder()
     app.state.security_inspector = (
         security_inspector if security_inspector is not None else SecretInspector()
+    )
+    if tool_registry is not None:
+        app.state.tool_registry = tool_registry
+    else:
+        tools_path = Path(cfg.mcp_tools_config_path)
+        app.state.tool_registry = (
+            ToolRegistry.from_yaml_file(tools_path) if tools_path.exists() else None
+        )
+    app.state.mcp_client = mcp_client or MCPTicketsClient(
+        base_url=cfg.mcp_tickets_base_url,
+        service_token=cfg.mcp_service_token,
+        timeout_seconds=cfg.mcp_timeout_seconds,
+        max_result_chars=cfg.mcp_max_result_chars,
     )
     app.state.db_health_check = db_health_check
     app.state.model_semaphore = asyncio.Semaphore(cfg.max_concurrent_model_calls)
@@ -251,6 +269,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(chat_router)
     app.include_router(admin_router)
+    app.include_router(tools_router)
     return app
 
 

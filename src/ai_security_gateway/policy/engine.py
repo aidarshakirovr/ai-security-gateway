@@ -31,6 +31,10 @@ class PolicyEngine:
         doc = PolicyDocument.model_validate(raw)
         return cls(doc)
 
+    def update_document(self, document: PolicyDocument) -> None:
+        """Atomically replace the loaded policy document (used for policy updates/tests)."""
+        self._document = document
+
     @property
     def is_loaded(self) -> bool:
         return self._document is not None
@@ -86,6 +90,51 @@ class PolicyEngine:
             policy_version=self._document.version,
             rate_limit_per_minute=best_limit,
             max_response_tokens=model_cfg.max_response_tokens,
+        )
+
+    def evaluate_tool_access(
+        self,
+        *,
+        roles: frozenset[str],
+        tool_permissions: frozenset[str],
+        tool_name: str,
+        required_permission: str,
+    ) -> PolicyDecision:
+        """Require BOTH a policy role granting tool_name AND the specific JWT tool permission."""
+        if self._document is None:
+            return PolicyDecision(
+                allowed=False,
+                reason_code="POLICY_UNAVAILABLE",
+                policy_version="unloaded",
+            )
+
+        allowed_by_role = False
+        for role_name in roles:
+            role_cfg = self._document.roles.get(role_name)
+            if role_cfg is None:
+                continue
+            if tool_name in role_cfg.allowed_tools:
+                allowed_by_role = True
+                break
+
+        if not allowed_by_role:
+            return PolicyDecision(
+                allowed=False,
+                reason_code="TOOL_ROLE_FORBIDDEN",
+                policy_version=self._document.version,
+            )
+
+        if required_permission not in tool_permissions:
+            return PolicyDecision(
+                allowed=False,
+                reason_code="TOOL_PERMISSION_MISSING",
+                policy_version=self._document.version,
+            )
+
+        return PolicyDecision(
+            allowed=True,
+            reason_code="ALLOWED",
+            policy_version=self._document.version,
         )
 
     def can_read_audit(self, roles: frozenset[str]) -> bool:

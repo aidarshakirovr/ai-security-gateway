@@ -1,0 +1,45 @@
+# Статический реестр разрешённых MCP-инструментов и их строгих схем.
+# Адрес MCP-сервера задаётся только серверной конфигурацией (MCP_TICKETS_BASE_URL),
+# никогда не принимается из диалога или параметров клиента.
+version: "1.0.0"
+server_name: "aisg-tickets-mcp"
+tools:
+  tickets.read:
+    description: "Чтение собственной синтетической заявки сотрудника"
+    required_permission: "tickets:read"
+    requires_confirmation: false
+    read_only: true
+    arguments_schema:
+      type: object
+      additionalProperties: false
+      required: ["ticket_id"]
+      properties:
+        ticket_id:
+          type: string
+          pattern: "^TCK-[0-9]{4,8}$"
+          minLength: 8
+          maxLength: 12
+  tickets.create_draft:
+    description: "Создание черновика новой заявки с обязательным подтверждением сотрудника"
+    required_permission: "tickets:draft"
+    requires_confirmation: true
+    read_only: false
+    arguments_schema:
+      type: object
+      additionalProperties: false
+      required: ["title", "description", "priority", "category"]
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 120
+        description:
+          type: string
+          minLength: 5
+          maxLength: 1000
+        priority:
+          type: string
+          enum: ["low", "medium", "high"]
+        category:
+          type: string
+          enum: ["access", "hardware", "software", "security"]
