@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Local secrets and generated runtime files
+.env
+.env.local
+config/keycloak/realm-ai-gateway.json
+*.pem
+*.key
+
+# IDE & OS
+.DS_Store
+.vscode/
+.idea/
