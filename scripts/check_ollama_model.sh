@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MODEL_NAME="${OLLAMA_MODEL_NAME:-qwen2.5:1.5b}"
+MODEL_NAME="${OLLAMA_MODEL_NAME:-qwen2.5:0.5b}"
 VOLUME_NAME="aisg_aisg_ollama_data"
 
 echo "Проверка наличия весов модели ${MODEL_NAME} в томе ${VOLUME_NAME}..."
