@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ai_security_gateway.adapters.base import ModelAdapter
 from ai_security_gateway.adapters.litellm_adapter import LiteLLMAdapter
@@ -19,12 +22,81 @@ from ai_security_gateway.api.health import router as health_router
 from ai_security_gateway.audit.logger import AuditRecorder
 from ai_security_gateway.auth.jwks import JWKSVerifier
 from ai_security_gateway.config import Settings, get_settings
+from ai_security_gateway.db.base import check_database_health, create_engine_and_sessionmaker
 from ai_security_gateway.errors import (
     GatewayError,
     error_response,
     http_exception_to_safe_response,
 )
 from ai_security_gateway.policy.engine import PolicyEngine
+from ai_security_gateway.quota.store import InMemoryQuotaStore, PostgresQuotaStore, QuotaStore
+
+
+class RequestBodySizeLimitMiddleware:
+    """ASGI middleware enforcing maximum raw byte size BEFORE JSON parsing."""
+
+    def __init__(self, app: ASGIApp, max_body_bytes: int) -> None:
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = str(uuid.uuid4())
+        scope.setdefault("state", {})["request_id"] = request_id
+
+        for header_name, header_val in scope.get("headers", ()):
+            if header_name.lower() == b"content-length":
+                try:
+                    declared = int(header_val.decode("ascii"))
+                except ValueError:
+                    declared = 0
+                if declared > self.max_body_bytes:
+                    resp = error_response(
+                        status_code=413,
+                        reason_code="PAYLOAD_TOO_LARGE",
+                        message="Размер тела запроса превышает допустимый предел.",
+                        request_id=request_id,
+                    )
+                    resp.headers["X-Request-ID"] = request_id
+                    await resp(scope, receive, send)
+                    return
+
+        chunks: list[bytes] = []
+        total_bytes = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            total_bytes += len(chunk)
+            if total_bytes > self.max_body_bytes:
+                resp = error_response(
+                    status_code=413,
+                    reason_code="PAYLOAD_TOO_LARGE",
+                    message="Размер тела запроса превышает допустимый предел.",
+                    request_id=request_id,
+                )
+                resp.headers["X-Request-ID"] = request_id
+                await resp(scope, receive, send)
+                return
+            chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+
+        full_body = b"".join(chunks)
+        body_sent = False
+
+        async def replay_receive() -> Message:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": full_body, "more_body": False}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay_receive, send)
 
 
 def _build_default_adapter(settings: Settings) -> ModelAdapter:
@@ -45,15 +117,34 @@ def create_app(
     adapter: ModelAdapter | None = None,
     jwks_client: JWKSVerifier | None = None,
     policy_engine: PolicyEngine | None = None,
+    quota_store: QuotaStore | None = None,
     audit_recorder: AuditRecorder | None = None,
     db_health_check: Callable[[], Awaitable[bool]] | None = None,
+    use_postgres_lifespan: bool = False,
 ) -> FastAPI:
     cfg = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        engine = None
+        if use_postgres_lifespan and quota_store is None:
+            engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
+            application.state.db_engine = engine
+            application.state.quota_store = PostgresQuotaStore(session_factory)
+            if db_health_check is None:
+                application.state.db_health_check = lambda: check_database_health(engine)
+        try:
+            yield
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
     app = FastAPI(
         title="AI Security Gateway",
         version="0.1.0",
         docs_url="/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
 
     app.state.settings = cfg
@@ -75,15 +166,23 @@ def create_app(
             if policy_path.exists()
             else PolicyEngine(None)
         )
+    app.state.quota_store = quota_store or InMemoryQuotaStore()
     app.state.audit_recorder = audit_recorder or AuditRecorder()
     app.state.db_health_check = db_health_check
+    app.state.model_semaphore = asyncio.Semaphore(cfg.max_concurrent_model_calls)
+
+    app.add_middleware(
+        RequestBodySizeLimitMiddleware,
+        max_body_bytes=cfg.max_request_body_bytes,
+    )
 
     @app.middleware("http")
     async def attach_request_id(
         request: Request,
         call_next: Callable[[Request], Awaitable[JSONResponse]],
     ) -> JSONResponse:
-        request.state.request_id = str(uuid.uuid4())
+        if not hasattr(request.state, "request_id"):
+            request.state.request_id = str(uuid.uuid4())
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
         return response
@@ -105,7 +204,6 @@ def create_app(
         _exc: RequestValidationError,
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
-        # Never echo raw user input in validation errors
         return error_response(
             status_code=422,
             reason_code="INVALID_SCHEMA",
@@ -124,4 +222,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(use_postgres_lifespan=True)
