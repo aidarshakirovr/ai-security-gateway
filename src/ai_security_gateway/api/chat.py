@@ -1,4 +1,4 @@
-"""POST /v1/chat/completions with strict contract, size limits, atomic quotas, and timeouts."""
+"""POST /v1/chat/completions with contract validation, quotas, secret blocking, and PII masking."""
 
 from __future__ import annotations
 
@@ -11,14 +11,13 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ai_security_gateway.adapters.base import (
-    AdapterRequest,
-    ChatMessagePayload,
     ModelAdapterTimeoutError,
     ModelAdapterUnavailableError,
 )
 from ai_security_gateway.auth.dependencies import require_authenticated_user
 from ai_security_gateway.auth.models import AuthenticatedUser
 from ai_security_gateway.errors import GatewayError
+from ai_security_gateway.security.sanitizer import sanitize_chat_request
 
 router = APIRouter(tags=["chat"])
 
@@ -140,24 +139,38 @@ async def chat_completions(
             headers={"Retry-After": str(quota_result.retry_after_seconds)},
         )
 
-    # 4. Build adapter request with server-controlled system prompt
-    adapter_messages = (
-        ChatMessagePayload(role="system", content=settings.system_prompt),
-        *(ChatMessagePayload(role=m.role, content=m.content) for m in payload.messages),
-    )
-    adapter_req = AdapterRequest(
-        request_id=request_id,
-        model_alias=payload.model,
-        messages=adapter_messages,
-        max_tokens=decision.max_response_tokens,
-    )
+    # 4. Security inspection: block secrets first, mask PII, construct & re-verify clean request
+    sec_cfg = policy_engine.document.security
+    try:
+        sanitized = sanitize_chat_request(
+            request_id=request_id,
+            model_alias=payload.model,
+            system_prompt=settings.system_prompt,
+            messages=[(m.role, m.content) for m in payload.messages],
+            max_tokens=decision.max_response_tokens,
+            block_secrets=sec_cfg.block_secrets,
+            do_mask_pii=sec_cfg.mask_pii,
+            allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+        )
+    except GatewayError as exc:
+        await audit.record(
+            request_id=request_id,
+            user_alias=user.alias,
+            model_alias=payload.model,
+            stage="input_security",
+            decision="deny",
+            reason_code=exc.reason_code,
+            policy_version=decision.policy_version,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        raise
 
-    # 5. Call model adapter with concurrency limit and strict timeout (no automatic retries)
+    # 5. Call model adapter strictly with the verified clean request object
     semaphore: asyncio.Semaphore = request.app.state.model_semaphore
     try:
         async with semaphore:
             resp = await asyncio.wait_for(
-                request.app.state.adapter.generate(adapter_req),
+                request.app.state.adapter.generate(sanitized.clean_request),
                 timeout=settings.model_timeout_seconds,
             )
     except (TimeoutError, ModelAdapterTimeoutError) as exc:
@@ -212,13 +225,14 @@ async def chat_completions(
             message="Ответ модели превысил допустимый размер.",
         )
 
+    reason = "MASKED" if sanitized.masked_counts else "ALLOWED"
     await audit.record(
         request_id=request_id,
         user_alias=user.alias,
         model_alias=payload.model,
         stage="model",
         decision="allow",
-        reason_code="ALLOWED",
+        reason_code=reason,
         policy_version=decision.policy_version,
         duration_ms=int((time.monotonic() - start) * 1000),
     )
