@@ -1,10 +1,10 @@
-"""SQLAlchemy ORM models for quotas, audit events, and policy versions."""
+"""SQLAlchemy ORM models for quotas, audit events, policy versions, and proposals."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, PrimaryKeyConstraint, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, PrimaryKeyConstraint, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -45,6 +45,8 @@ class AuditEventRow(Base):
     reason_code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     policy_version: Mapped[str] = mapped_column(String(32), nullable=False)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    secret_matches_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pii_masked_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class PolicyVersionRow(Base):
@@ -53,10 +55,31 @@ class PolicyVersionRow(Base):
     __tablename__ = "policy_versions"
 
     version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    base_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    restored_from: Mapped[str | None] = mapped_column(String(32), nullable=True)
     author: Mapped[str] = mapped_column(String(128), nullable=False)
     comment: Mapped[str] = mapped_column(String(256), nullable=False)
+    diff_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     content_yaml: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+
+
+class PolicyDraftRow(Base):
+    """Unpublished admin policy draft."""
+
+    __tablename__ = "policy_drafts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    base_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    author: Mapped[str] = mapped_column(String(128), nullable=False)
+    comment: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    content_yaml: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(UTC),

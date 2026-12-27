@@ -92,6 +92,7 @@ def validate_and_sanitize_output(
             raise GatewayError(
                 status_code=403,
                 reason_code="OUTPUT_BLOCKED",
+                secret_matches_count=len(hits),
                 message=(
                     "Ответ модели заблокирован политикой безопасности: "
                     "обнаружены потенциально конфиденциальные данные."

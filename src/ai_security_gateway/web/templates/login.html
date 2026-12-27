@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Вход · AI Security Gateway{% endblock %}
+{% block content %}
+<h1>Вход в панель управления</h1>
+<p class="subtitle">Подтвердите сессию действующим JWT-токеном доступа Keycloak (роли auditor или admin).</p>
+<div class="card">
+  <form method="post" action="/ui/login">
+    <label for="access_token">Токен доступа (Keycloak Bearer JWT)</label>
+    <textarea id="access_token" name="access_token" rows="4" required placeholder="Вставьте подписанный RS256 access_token из Keycloak"></textarea>
+    <p class="subtitle">Сессия хранится в подписанной cookie с флагами HttpOnly, SameSite=Lax и Secure (при HTTPS).</p>
+    <button type="submit" class="btn">Войти</button>
+  </form>
+</div>
+{% endblock %}

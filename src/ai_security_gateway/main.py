@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ai_security_gateway.adapters.base import ModelAdapter
@@ -38,8 +39,15 @@ from ai_security_gateway.mcp.proposals import (
 )
 from ai_security_gateway.mcp.registry import ToolRegistry
 from ai_security_gateway.policy.engine import PolicyEngine
+from ai_security_gateway.policy.manager import (
+    InMemoryPolicyStore,
+    PolicyManager,
+    PolicyStore,
+    PostgresPolicyStore,
+)
 from ai_security_gateway.quota.store import InMemoryQuotaStore, PostgresQuotaStore, QuotaStore
 from ai_security_gateway.security.secrets import SecretInspector
+from ai_security_gateway.web.routes import router as web_router
 
 
 class RequestBodySizeLimitMiddleware:
@@ -104,7 +112,7 @@ class RequestBodySizeLimitMiddleware:
             if not body_sent:
                 body_sent = True
                 return {"type": "http.request", "body": full_body, "more_body": False}
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.disconnect"}
 
         await self.app(scope, replay_receive, send)
 
@@ -114,9 +122,7 @@ def _build_default_adapter(settings: Settings) -> ModelAdapter:
         return LiteLLMAdapter(
             base_url=settings.litellm_base_url,
             api_key=settings.litellm_master_key,
-            allowed_alias=settings.local_model_alias,
             timeout_seconds=settings.model_timeout_seconds,
-            max_concurrency=settings.max_concurrent_model_calls,
         )
     return SimulatorAdapter()
 
@@ -127,6 +133,7 @@ def create_app(
     adapter: ModelAdapter | None = None,
     jwks_client: JWKSVerifier | None = None,
     policy_engine: PolicyEngine | None = None,
+    policy_store: PolicyStore | None = None,
     quota_store: QuotaStore | None = None,
     audit_recorder: AuditStore | None = None,
     security_inspector: SecretInspector | None = None,
@@ -150,6 +157,11 @@ def create_app(
                 application.state.audit_recorder = PostgresAuditRecorder(session_factory)
             if proposal_store is None:
                 application.state.proposal_store = PostgresProposalStore(session_factory)
+            if policy_store is None:
+                pg_policy_store = PostgresPolicyStore(session_factory)
+                application.state.policy_manager = PolicyManager(
+                    application.state.policy_engine, pg_policy_store
+                )
             if db_health_check is None:
                 application.state.db_health_check = lambda: check_database_health(engine)
         try:
@@ -190,6 +202,10 @@ def create_app(
             if policy_path.exists()
             else PolicyEngine(None)
         )
+    initial_p_store: PolicyStore = policy_store or InMemoryPolicyStore(
+        app.state.policy_engine.document if app.state.policy_engine.is_loaded else None
+    )
+    app.state.policy_manager = PolicyManager(app.state.policy_engine, initial_p_store)
     app.state.quota_store = quota_store or InMemoryQuotaStore()
     app.state.audit_recorder = audit_recorder or AuditRecorder()
     app.state.security_inspector = (
@@ -229,7 +245,14 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if not request.url.path.startswith("/docs") and request.url.path != "/openapi.json":
+        path = request.url.path
+        if path.startswith("/ui") or path.startswith("/static"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'self'; img-src 'self'; "
+                "form-action 'self'; frame-ancestors 'none'"
+            )
+            response.headers["Cache-Control"] = "no-store"
+        elif not path.startswith("/docs") and path != "/openapi.json":
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'"
             )
@@ -275,10 +298,14 @@ def create_app(
             request_id=request_id,
         )
 
+    static_dir = Path(__file__).parent / "web" / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
     app.include_router(health_router)
     app.include_router(chat_router)
     app.include_router(admin_router)
     app.include_router(tools_router)
+    app.include_router(web_router)
     return app
 
 

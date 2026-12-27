@@ -91,6 +91,8 @@ async def _record_tool_audit(
     reason_code: str,
     policy_version: str,
     duration_ms: int,
+    secret_matches_count: int = 0,
+    pii_masked_count: int = 0,
 ) -> None:
     model_tag = f"mcp:{tool_name}"[:64]
     try:
@@ -103,6 +105,8 @@ async def _record_tool_audit(
             reason_code=reason_code,
             policy_version=policy_version,
             duration_ms=duration_ms,
+            secret_matches_count=secret_matches_count,
+            pii_masked_count=pii_masked_count,
         )
     except AuditWriteError as exc:
         raise GatewayError(
@@ -477,6 +481,7 @@ async def execute_read_only_tool(
             reason_code=exc.reason_code,
             policy_version=decision.policy_version,
             duration_ms=int((time.monotonic() - start) * 1000),
+            secret_matches_count=exc.secret_matches_count,
         )
         raise
 
@@ -1027,6 +1032,7 @@ async def confirm_tool_proposal(
             reason_code=exc.reason_code,
             policy_version=decision.policy_version,
             duration_ms=int((time.monotonic() - start) * 1000),
+            secret_matches_count=exc.secret_matches_count,
         )
         raise
 

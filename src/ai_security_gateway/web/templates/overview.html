@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Обзор безопасности · AI Security Gateway{% endblock %}
+{% block content %}
+<h1>Обзор безопасности</h1>
+<p class="subtitle">Фактические показатели из журнала аудита. Активная политика: <span class="mono">{{ policy_version }}</span> (правила секретов: <span class="mono">{{ rules_version }}</span>).</p>
+
+<div class="periods">
+  {% for p, label in [('1h', '1 час'), ('24h', '24 часа'), ('7d', '7 дней'), ('30d', '30 дней'), ('all', 'За всё время')] %}
+    <a href="/ui/overview?period={{ p }}" class="{% if metrics.period == p %}active{% endif %}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="kpi-label">Запросы к чату</div>
+    <div class="kpi-value">{{ metrics.chat_requests }}</div>
+    <div class="kpi-sub">Уникальные request_id чата</div>
+  </div>
+  <div class="card kpi-danger">
+    <div class="kpi-label">Блокировки политики</div>
+    <div class="kpi-value">{{ metrics.policy_blocks }}</div>
+    <div class="kpi-sub">Отказы на входе или выходе без дублей</div>
+  </div>
+  <div class="card kpi-danger">
+    <div class="kpi-label">Срабатывания по секретам</div>
+    <div class="kpi-value">{{ metrics.secrets_total }}</div>
+    <div class="kpi-sub">Вход: {{ metrics.secrets_input }} · Выход: {{ metrics.secrets_output }}</div>
+  </div>
+  <div class="card kpi-warn">
+    <div class="kpi-label">Замены персональных данных</div>
+    <div class="kpi-value">{{ metrics.pii_masked_total }}</div>
+    <div class="kpi-sub">Вход: {{ metrics.pii_masked_input }} · Выход: {{ metrics.pii_masked_output }}</div>
+  </div>
+  <div class="card kpi-warn">
+    <div class="kpi-label">Запреты MCP</div>
+    <div class="kpi-value">{{ metrics.mcp_denials }}</div>
+    <div class="kpi-sub">Уникальные ID отклонённых операций MCP</div>
+  </div>
+  <div class="card kpi-ok">
+    <div class="kpi-label">Активные пользователи</div>
+    <div class="kpi-value">{{ metrics.active_users }}</div>
+    <div class="kpi-sub">Уникальные подтверждённые субъекты</div>
+  </div>
+</div>
+{% endblock %}

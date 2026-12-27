@@ -52,6 +52,7 @@ def _inspect_and_mask_text_fields(
             raise GatewayError(
                 status_code=403,
                 reason_code="TOOL_OUTPUT_BLOCKED",
+                secret_matches_count=len(hits),
                 message=(
                     "Ответ инструмента заблокирован: в данных заявки обнаружен возможный секрет."
                 ),

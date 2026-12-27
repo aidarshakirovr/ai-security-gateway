@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Управление политиками · AI Security Gateway{% endblock %}
+{% block content %}
+<h1>Управление политиками</h1>
+<p class="subtitle">Активная версия: <span class="mono">{{ active_policy.version }}</span>. Обязательная проверка секретов защищена от отключения на сервере.</p>
+
+<div class="card">
+  <h2>Редактор политики (роль employee и модель local-chat)</h2>
+  <form method="post" action="/ui/policies/draft">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="base_version" value="{{ active_policy.version }}">
+    <div class="form-grid">
+      <div>
+        <label for="employee_models">Модели для employee (через запятую)</label>
+        <input type="text" id="employee_models" name="employee_models" value="{{ form_vals.employee_models }}">
+      </div>
+      <div>
+        <label for="employee_tools">MCP-инструменты для employee (через запятую)</label>
+        <input type="text" id="employee_tools" name="employee_tools" value="{{ form_vals.employee_tools }}">
+      </div>
+      <div>
+        <label for="employee_rate_limit">Лимит employee (запросов/мин)</label>
+        <input type="number" id="employee_rate_limit" name="employee_rate_limit" min="1" max="1000" value="{{ form_vals.employee_rate_limit }}">
+      </div>
+      <div>
+        <label for="max_response_tokens">Максимум токенов ответа (local-chat)</label>
+        <input type="number" id="max_response_tokens" name="max_response_tokens" min="16" max="8192" value="{{ form_vals.max_response_tokens }}">
+      </div>
+      <div>
+        <label for="mask_pii">Маскирование ПДн</label>
+        <select id="mask_pii" name="mask_pii">
+          <option value="true" {% if form_vals.mask_pii %}selected{% endif %}>Включено</option>
+          <option value="false" {% if not form_vals.mask_pii %}selected{% endif %}>Отключено</option>
+        </select>
+      </div>
+      <div>
+        <label for="comment">Комментарий к изменению (обязателен для публикации)</label>
+        <input type="text" id="comment" name="comment" value="{{ form_vals.comment }}" placeholder="Например: временное снижение лимита">
+      </div>
+    </div>
+    <p class="lock-note">Проверка секретов (security.block_secrets = true): обязательна и не может быть отключена.</p>
+    <div style="margin-top: 14px; display: flex; gap: 10px;">
+      <button type="submit" class="btn btn-secondary">Сохранить черновик и сравнить</button>
+      <button type="submit" formaction="/ui/policies/publish" class="btn">Опубликовать политику</button>
+    </div>
+  </form>
+</div>
+
+{% if comparison %}
+<h2>Сравнение черновика с активной версией {{ comparison.base_version }}</h2>
+<div class="card">
+  <h3>Изменённые поля ({{ comparison.changes | length }})</h3>
+  <table>
+    <thead><tr><th>Поле</th><th>Было</th><th>Станет</th></tr></thead>
+    <tbody>
+      {% for ch in comparison.changes %}
+      <tr class="diff-changed">
+        <td class="mono">{{ ch.field }}</td>
+        <td class="mono">{{ ch.old }}</td>
+        <td class="mono">{{ ch.new }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="3">Отличий от активной версии нет.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Влияние на контрольные примеры</h3>
+  <table>
+    <thead><tr><th>Сценарий</th><th>До</th><th>После</th></tr></thead>
+    <tbody>
+      {% for imp in comparison.test_impacts %}
+      <tr class="{% if imp.changed %}diff-changed{% endif %}">
+        <td>{{ imp.description }}</td>
+        <td class="mono">{{ imp.before }}</td>
+        <td class="mono">{{ imp.after }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<h2>История версий и откат</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Версия</th>
+      <th>Статус</th>
+      <th>Автор</th>
+      <th>Время (UTC)</th>
+      <th>Комментарий</th>
+      <th>Изменения</th>
+      <th>Откат</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for v in versions %}
+    <tr>
+      <td class="mono">{{ v.version }}{% if v.restored_from %} (откат к {{ v.restored_from }}){% endif %}</td>
+      <td>{% if v.is_active %}<span class="badge badge-allow">active</span>{% else %}<span class="badge badge-started">history</span>{% endif %}</td>
+      <td class="mono">{{ v.author }}</td>
+      <td class="mono">{{ v.created_at_utc.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      <td>{{ v.comment }}</td>
+      <td class="mono">{{ v.diff | length }} пол.</td>
+      <td>
+        {% if not v.is_active %}
+        <form method="post" action="/ui/policies/rollback" style="display:flex;gap:6px;align-items:center;">
+          <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+          <input type="hidden" name="base_version" value="{{ active_policy.version }}">
+          <input type="hidden" name="target_version" value="{{ v.version }}">
+          <input type="text" name="comment" required placeholder="Причина отката" style="width:150px;">
+          <button type="submit" class="btn btn-secondary">Откатить</button>
+        </form>
+        {% else %}
+        —
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

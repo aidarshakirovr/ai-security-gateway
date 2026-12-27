@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AI Security Gateway{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/ui/overview">AI Security Gateway · OPS</a>
+    <nav>
+      {% if session %}
+        <a href="/ui/overview" class="{% if active_tab == 'overview' %}active{% endif %}">Обзор</a>
+        {% if can_read_audit %}
+        <a href="/ui/audit" class="{% if active_tab == 'audit' %}active{% endif %}">Журнал аудита</a>
+        {% endif %}
+        {% if can_manage_policies %}
+        <a href="/ui/policies" class="{% if active_tab == 'policies' %}active{% endif %}">Политики</a>
+        {% endif %}
+      {% endif %}
+    </nav>
+    <div class="user-badge">
+      {% if session %}
+        <span>{{ session.alias }} ({{ session.roles | sort | join(', ') }})</span>
+        <form class="inline" method="post" action="/ui/logout">
+          <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+          <button type="submit" class="btn btn-secondary">Выход</button>
+        </form>
+      {% else %}
+        <a href="/ui/login" class="btn btn-secondary">Вход</a>
+      {% endif %}
+    </div>
+  </header>
+  <main>
+    {% if flash_ok %}
+      <div class="alert alert-ok">{{ flash_ok }}</div>
+    {% endif %}
+    {% if flash_err %}
+      <div class="alert alert-err">{{ flash_err }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Журнал аудита · AI Security Gateway{% endblock %}
+{% block content %}
+<h1>Журнал аудита</h1>
+<p class="subtitle">Поиск событий без текста диалогов, секретов и исходных ПДн. Доступен только роли auditor.</p>
+
+<div class="card">
+  <form method="get" action="/ui/audit" class="form-grid">
+    <div>
+      <label for="request_id">request_id</label>
+      <input type="text" id="request_id" name="request_id" value="{{ filters.request_id or '' }}" placeholder="UUID запроса">
+    </div>
+    <div>
+      <label for="stage">Этап (stage)</label>
+      <select id="stage" name="stage">
+        <option value="">Все этапы</option>
+        {% for s in stages %}
+          <option value="{{ s }}" {% if filters.stage == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="reason_code">Код причины (reason_code)</label>
+      <input type="text" id="reason_code" name="reason_code" value="{{ filters.reason_code or '' }}" placeholder="SECRET_DETECTED">
+    </div>
+    <div>
+      <label for="decision">Решение</label>
+      <select id="decision" name="decision">
+        <option value="">Все решения</option>
+        {% for d in ['started', 'allow', 'deny', 'error'] %}
+          <option value="{{ d }}" {% if filters.decision == d %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="from_utc">С (UTC ISO-8601)</label>
+      <input type="text" id="from_utc" name="from_utc" value="{{ filters.from_utc or '' }}" placeholder="2026-12-27T00:00:00+00:00">
+    </div>
+    <div>
+      <label for="to_utc">По (UTC ISO-8601)</label>
+      <input type="text" id="to_utc" name="to_utc" value="{{ filters.to_utc or '' }}" placeholder="2026-12-27T23:59:59+00:00">
+    </div>
+    <div>
+      <label>&nbsp;</label>
+      <button type="submit" class="btn">Найти</button>
+      <a href="/ui/audit" class="btn btn-secondary">Сброс</a>
+    </div>
+  </form>
+</div>
+
+{% if trace_events %}
+<h2>Ход обработки запроса <span class="mono">{{ trace_request_id }}</span></h2>
+<table>
+  <thead>
+    <tr>
+      <th>Время (UTC)</th>
+      <th>Этап</th>
+      <th>Решение</th>
+      <th>Код причины</th>
+      <th>Версия правил</th>
+      <th>Секреты / ПДн</th>
+      <th>Длит., мс</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for ev in trace_events %}
+    <tr>
+      <td class="mono">{{ ev.timestamp_utc.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      <td class="mono">{{ ev.stage }}</td>
+      <td><span class="badge badge-{{ ev.decision }}">{{ ev.decision }}</span></td>
+      <td class="mono">{{ ev.reason_code }}</td>
+      <td class="mono">{{ ev.policy_version }}</td>
+      <td class="mono">{{ ev.secret_matches_count }} / {{ ev.pii_masked_count }}</td>
+      <td class="mono">{{ ev.duration_ms }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>События ({{ events | length }})</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Время (UTC)</th>
+      <th>request_id</th>
+      <th>Пользователь</th>
+      <th>Модель / MCP</th>
+      <th>Этап</th>
+      <th>Решение</th>
+      <th>Код причины</th>
+      <th>Версия правил</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for ev in events %}
+    <tr>
+      <td class="mono">{{ ev.timestamp_utc.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      <td class="mono"><a href="/ui/audit?request_id={{ ev.request_id }}" style="color:var(--accent)">{{ ev.request_id[:16] }}</a></td>
+      <td class="mono">{{ ev.user_alias }}</td>
+      <td class="mono">{{ ev.model_alias }}</td>
+      <td class="mono">{{ ev.stage }}</td>
+      <td><span class="badge badge-{{ ev.decision }}">{{ ev.decision }}</span></td>
+      <td class="mono">{{ ev.reason_code }}</td>
+      <td class="mono">{{ ev.policy_version }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8">Событий по заданным фильтрам не найдено.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

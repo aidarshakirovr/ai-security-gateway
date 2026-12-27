@@ -17,12 +17,14 @@ class GatewayError(Exception):
         reason_code: str,
         message: str,
         headers: dict[str, str] | None = None,
+        secret_matches_count: int = 0,
     ) -> None:
         super().__init__(reason_code)
         self.status_code = status_code
         self.reason_code = reason_code
         self.message = message
         self.headers = headers or {}
+        self.secret_matches_count = max(0, int(secret_matches_count))
 
 
 def error_response(

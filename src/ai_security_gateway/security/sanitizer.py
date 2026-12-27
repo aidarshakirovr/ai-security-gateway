@@ -101,6 +101,7 @@ def sanitize_chat_request(
             raise GatewayError(
                 status_code=403,
                 reason_code="SECRET_DETECTED",
+                secret_matches_count=len(secret_hits),
                 message=(
                     f"Запрос заблокирован: обнаружен возможный секрет "
                     f"(категория: {primary.user_label_ru}). "

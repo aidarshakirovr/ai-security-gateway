@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -35,6 +36,15 @@ class Settings(BaseSettings):
     jwt_allowed_algorithms: tuple[str, ...] = ("RS256",)
     jwks_cache_ttl_seconds: int = 300
     jwks_http_timeout_seconds: float = 5.0
+
+    # Web panel session & CSRF
+    session_secret: str = Field(default_factory=lambda: secrets.token_hex(32))
+    session_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    cookie_secure: bool = False
+
+    # Metrics (Prometheus endpoint served on internal network only)
+    metrics_port: int = Field(default=9100, ge=1024, le=65535)
+    metrics_enabled: bool = True
 
     # Model adapter
     model_adapter: Literal["simulator", "litellm"] = "simulator"

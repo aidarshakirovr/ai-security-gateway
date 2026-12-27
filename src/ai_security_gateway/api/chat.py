@@ -57,6 +57,8 @@ async def _record_mandatory_audit(
     reason_code: str,
     policy_version: str,
     duration_ms: int,
+    secret_matches_count: int = 0,
+    pii_masked_count: int = 0,
 ) -> None:
     try:
         await audit.record(
@@ -68,6 +70,8 @@ async def _record_mandatory_audit(
             reason_code=reason_code,
             policy_version=policy_version,
             duration_ms=duration_ms,
+            secret_matches_count=secret_matches_count,
+            pii_masked_count=pii_masked_count,
         )
     except AuditWriteError as exc:
         raise GatewayError(
@@ -206,8 +210,24 @@ async def chat_completions(
             reason_code=exc.reason_code,
             policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
+            secret_matches_count=exc.secret_matches_count,
         )
         raise
+
+    input_pii_count = sum(sanitized.masked_counts.values())
+    if input_pii_count > 0:
+        await _record_mandatory_audit(
+            audit,
+            request_id=request_id,
+            user_alias=user.alias,
+            model_alias=payload.model,
+            stage="input_security",
+            decision="allow",
+            reason_code="PII_MASKED_INPUT",
+            policy_version=version_tag,
+            duration_ms=int((time.monotonic() - start) * 1000),
+            pii_masked_count=input_pii_count,
+        )
 
     # 5. Record start of allowed operation BEFORE invoking the model (mandatory audit)
     await _record_mandatory_audit(
@@ -304,8 +324,24 @@ async def chat_completions(
             reason_code=exc.reason_code,
             policy_version=version_tag,
             duration_ms=int((time.monotonic() - start) * 1000),
+            secret_matches_count=exc.secret_matches_count,
         )
         raise
+
+    output_pii_count = sum(safe_output.masked_counts.values())
+    if output_pii_count > 0:
+        await _record_mandatory_audit(
+            audit,
+            request_id=request_id,
+            user_alias=user.alias,
+            model_alias=payload.model,
+            stage="output_security",
+            decision="allow",
+            reason_code="PII_MASKED_OUTPUT",
+            policy_version=version_tag,
+            duration_ms=int((time.monotonic() - start) * 1000),
+            pii_masked_count=output_pii_count,
+        )
 
     reason = (
         "MASKED" if (sanitized.masked_counts or safe_output.masked_counts) else "ALLOWED"
