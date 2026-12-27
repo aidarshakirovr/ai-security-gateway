@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 import uuid
 from typing import Any
@@ -9,6 +11,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ai_security_gateway.adapters.base import (
+    AdapterRequest,
+    ChatMessagePayload,
+    ModelAdapter,
+    ModelAdapterError,
+    ModelAdapterTimeoutError,
+)
 from ai_security_gateway.audit.logger import AuditStore, AuditWriteError
 from ai_security_gateway.auth.dependencies import require_authenticated_user
 from ai_security_gateway.auth.models import AuthenticatedUser
@@ -26,9 +35,16 @@ from ai_security_gateway.mcp.registry import (
     TicketReadArgs,
     ToolRegistry,
 )
+from ai_security_gateway.mcp.result_guard import (
+    validate_and_sanitize_draft_result,
+    validate_and_sanitize_ticket_read,
+)
 from ai_security_gateway.policy.engine import PolicyEngine
+from ai_security_gateway.quota.store import QuotaStore
 from ai_security_gateway.security.normalize import AmbiguousNormalizationError
+from ai_security_gateway.security.output_guard import validate_and_sanitize_output
 from ai_security_gateway.security.pii import mask_pii
+from ai_security_gateway.security.sanitizer import sanitize_chat_request
 from ai_security_gateway.security.secrets import (
     SecretInspector,
     SecretInspectorError,
@@ -437,6 +453,34 @@ async def execute_read_only_tool(
             message="Доступ к чужой заявке запрещён.",
         )
 
+    # 7. Inspect and sanitize untrusted MCP tool output (schema, size, secrets, PII)
+    settings: Settings = request.app.state.settings
+    inspector: SecretInspector = request.app.state.security_inspector
+    sec_cfg = policy.document.security
+    try:
+        safe_tool = validate_and_sanitize_ticket_read(
+            raw_result,
+            max_result_chars=settings.mcp_max_result_chars,
+            block_secrets=sec_cfg.block_secrets,
+            do_mask_pii=sec_cfg.mask_pii,
+            allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+            secret_inspector=inspector,
+        )
+    except GatewayError as exc:
+        await _record_tool_audit(
+            audit,
+            request_id=request_id,
+            user_alias=user.alias,
+            tool_name=payload.tool_name,
+            stage="mcp_output_security",
+            decision="error" if exc.status_code >= 500 else "deny",
+            reason_code=exc.reason_code,
+            policy_version=decision.policy_version,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        raise
+
+    reason = "MASKED" if safe_tool.masked_counts else "ALLOWED"
     await _record_tool_audit(
         audit,
         request_id=request_id,
@@ -444,7 +488,7 @@ async def execute_read_only_tool(
         tool_name=payload.tool_name,
         stage="mcp_call",
         decision="allow",
-        reason_code="ALLOWED",
+        reason_code=reason,
         policy_version=decision.policy_version,
         duration_ms=int((time.monotonic() - start) * 1000),
     )
@@ -452,7 +496,7 @@ async def execute_read_only_tool(
     return {
         "request_id": request_id,
         "tool_name": payload.tool_name,
-        "result": raw_result,
+        "result": safe_tool.data,
     }
 
 
@@ -959,7 +1003,34 @@ async def confirm_tool_proposal(
             message="Некорректный ответ сервиса инструментов.",
         ) from exc
 
-    draft_id = str(raw_result.get("draft_id", ""))
+    settings: Settings = request.app.state.settings
+    inspector: SecretInspector = request.app.state.security_inspector
+    sec_cfg = policy.document.security
+    try:
+        safe_draft = validate_and_sanitize_draft_result(
+            raw_result,
+            max_result_chars=settings.mcp_max_result_chars,
+            block_secrets=sec_cfg.block_secrets,
+            do_mask_pii=sec_cfg.mask_pii,
+            allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+            secret_inspector=inspector,
+        )
+    except GatewayError as exc:
+        await proposal_store.mark_terminal(proposal_id=proposal_id, status="failed")
+        await _record_tool_audit(
+            audit,
+            request_id=request_id,
+            user_alias=user.alias,
+            tool_name=claimed.tool_name,
+            stage="mcp_output_security",
+            decision="error" if exc.status_code >= 500 else "deny",
+            reason_code=exc.reason_code,
+            policy_version=decision.policy_version,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        raise
+
+    draft_id = str(safe_draft.data.get("draft_id", ""))
     # Immediately wipe temporary arguments upon completion
     await proposal_store.mark_terminal(
         proposal_id=proposal_id,
@@ -985,5 +1056,157 @@ async def confirm_tool_proposal(
         "proposal_id": proposal_id,
         "tool_name": claimed.tool_name,
         "status": "completed",
-        "result": raw_result,
+        "result": safe_draft.data,
+    }
+
+
+class ToolChatRequest(BaseModel):
+    """Single-tool model-assisted query: max 1 read-only tool per request, no chaining."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1, max_length=64)
+    user_message: str = Field(min_length=1, max_length=4000)
+    tool_name: str = Field(min_length=1, max_length=64)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/chat")
+async def chat_with_single_tool(
+    payload: ToolChatRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(require_authenticated_user),  # noqa: B008
+) -> dict[str, Any]:
+    """Execute at most ONE read-only MCP tool, pass sanitized result in a separate tool message,
+    forbid recursive tool chaining, and re-inspect the final model answer.
+    """
+    start = time.monotonic()
+    request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+    settings: Settings = request.app.state.settings
+    policy: PolicyEngine = request.app.state.policy_engine
+    quota: QuotaStore = request.app.state.quota_store
+    audit: AuditStore = request.app.state.audit_recorder
+    adapter: ModelAdapter = request.app.state.adapter
+    semaphore: asyncio.Semaphore = request.app.state.model_semaphore
+    inspector: SecretInspector = request.app.state.security_inspector
+
+    # 1. Verify chat model access via RBAC policy
+    chat_decision = policy.evaluate_chat_access(user.roles, payload.model)
+    if not chat_decision.allowed:
+        await _record_tool_audit(
+            audit,
+            request_id=request_id,
+            user_alias=user.alias,
+            tool_name=payload.tool_name,
+            stage="policy",
+            decision="deny",
+            reason_code=chat_decision.reason_code,
+            policy_version=chat_decision.policy_version,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        raise GatewayError(
+            status_code=403,
+            reason_code=chat_decision.reason_code,
+            message="Доступ к указанной модели запрещён политикой.",
+        )
+
+    # 2. Enforce per-user chat quota
+    effective_limit = (
+        chat_decision.rate_limit_per_minute or settings.rate_limit_requests_per_minute
+    )
+    quota_res = await quota.acquire(
+        user_subject=user.subject,
+        model_alias=payload.model,
+        limit=effective_limit,
+    )
+    if not quota_res.allowed:
+        raise GatewayError(
+            status_code=429,
+            reason_code="QUOTA_EXCEEDED",
+            message="Превышен лимит запросов в минуту. Повторите попытку позже.",
+            headers={"Retry-After": str(quota_res.retry_after_seconds)},
+        )
+
+    # 3. Execute the single read-only tool through the exact same strict pipeline
+    # (registry, RBAC + permission, read-only only, strict schema, ownership, output guard)
+    tool_resp = await execute_read_only_tool(
+        ToolExecuteRequest(tool_name=payload.tool_name, arguments=payload.arguments),
+        request,
+        user,
+    )
+    sanitized_tool_data = tool_resp["result"]
+
+    # 4. Sanitize user prompt (block secrets, mask PII)
+    sec_cfg = policy.document.security
+    sanitized_chat = sanitize_chat_request(
+        request_id=request_id,
+        model_alias=payload.model,
+        system_prompt=settings.system_prompt,
+        messages=[("user", payload.user_message)],
+        max_tokens=chat_decision.max_response_tokens,
+        block_secrets=sec_cfg.block_secrets,
+        do_mask_pii=sec_cfg.mask_pii,
+        allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+        secret_inspector=inspector,
+    )
+
+    # 5. Source separation: system prompt remains strictly server-controlled;
+    # sanitized tool output is passed in a SEPARATE role="tool" message.
+    tool_payload_text = json.dumps(sanitized_tool_data, ensure_ascii=False)
+    separated_messages = (
+        sanitized_chat.clean_request.messages[0],  # server-controlled system prompt ONLY
+        sanitized_chat.clean_request.messages[1],  # sanitized user message
+        ChatMessagePayload(role="tool", content=tool_payload_text),
+    )
+    model_request = AdapterRequest(
+        request_id=request_id,
+        model_alias=payload.model,
+        messages=separated_messages,
+        max_tokens=chat_decision.max_response_tokens,
+    )
+
+    # 6. Single model call — NO recursive or chained tool execution allowed
+    try:
+        async with semaphore:
+            model_resp = await asyncio.wait_for(
+                adapter.generate(model_request),
+                timeout=settings.model_timeout_seconds,
+            )
+    except (TimeoutError, ModelAdapterTimeoutError) as exc:
+        raise GatewayError(
+            status_code=504,
+            reason_code="MODEL_TIMEOUT",
+            message="Превышено время ожидания ответа от локальной модели.",
+        ) from exc
+    except ModelAdapterError as exc:
+        raise GatewayError(
+            status_code=502,
+            reason_code="MODEL_UNAVAILABLE",
+            message="Локальная модель временно недоступна.",
+        ) from exc
+
+    # 7. Re-inspect final model response before returning to the employee
+    safe_output = validate_and_sanitize_output(
+        model_resp,
+        expected_model_alias=payload.model,
+        max_response_chars=settings.max_response_chars,
+        block_secrets=sec_cfg.block_secrets,
+        do_mask_pii=sec_cfg.mask_pii,
+        allowed_pii_categories=frozenset(sec_cfg.allowed_pii_categories),
+        secret_inspector=inspector,
+    )
+
+    return {
+        "id": request_id,
+        "object": "chat.completion",
+        "model": payload.model,
+        "tool_executed": payload.tool_name,
+        "tool_calls_limit": 1,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": safe_output.content},
+                "finish_reason": safe_output.finish_reason,
+            }
+        ],
     }
