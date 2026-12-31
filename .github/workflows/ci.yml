@@ -101,6 +101,7 @@ jobs:
       - name: Build image and scan with Trivy
         run: |
           docker build -t aisg-gateway-ci:local .
-          curl -sSfL https://github.com/aquasecurity/trivy/releases/download/v0.58.1/trivy_0.58.1_Linux-64bit.tar.gz -o /tmp/trivy.tgz
+          curl -sSfL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o /tmp/trivy.tgz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  /tmp/trivy.tgz" | sha256sum --check --strict
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           /tmp/trivy image --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed aisg-gateway-ci:local
