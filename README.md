@@ -1,5 +1,7 @@
 # AI Security Gateway
 
+[Быстрый старт](#быстрый-старт) · [Локальная проверка](FINAL_REPORT.md) · [CI](https://github.com/aidarshakirovr/ai-security-gateway/actions)
+
 Локальный шлюз безопасности на Python (FastAPI) для контролируемого доступа сотрудников к локальной языковой модели (LiteLLM + Ollama) и MCP-инструментам.
 
 ## Поддерживаемая часть формата API (`POST /v1/chat/completions`)
@@ -22,7 +24,7 @@
 
 ## Стек
 
-- Python 3.12+ / FastAPI / Pydantic v2
+- Python 3.12–3.13 / FastAPI / Pydantic v2
 - Keycloak 26 (OIDC Authorization Code + PKCE S256, JWKS RS256)
 - PostgreSQL 16 + SQLAlchemy + Alembic
 - LiteLLM + Ollama (локальный псевдоним `local-chat`)
@@ -110,7 +112,7 @@ make demo
 - Поддерживается только текстовый нестриминговый формат `POST /v1/chat/completions`.
 - Детекция секретов и ПДн основана на правилах и не гарантирует обнаружение всех вариантов.
 - Сессия веб-панели создаётся по вставленному access token; полный браузерный OIDC-редирект не реализован.
-- GitHub Actions подготовлен локально, но удалённо не запускался.
+- После публикации прошёл [GitHub Actions · 5d6c65d](https://github.com/aidarshakirovr/ai-security-gateway/actions/runs/52984398658).
 
 ## Проверка утверждений и результаты
 

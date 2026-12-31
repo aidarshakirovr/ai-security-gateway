@@ -96,7 +96,7 @@ def compute_overview_from_events(
 ) -> OverviewMetrics:
     """Compute exact 6 KPIs from in-memory AuditEvent records."""
     now = to_utc or datetime.now(UTC)
-    if from_utc is None and period in PERIOD_DELTAS:
+    if from_utc is None:
         norm_period, resolved_from, resolved_to = resolve_period_window(period, now_utc=now)
     else:
         norm_period, resolved_from, resolved_to = period, from_utc, now
@@ -198,7 +198,7 @@ async def compute_overview_from_postgres(
 ) -> OverviewMetrics:
     """Compute exact 6 KPIs directly via SQL aggregation in PostgreSQL."""
     now = to_utc or datetime.now(UTC)
-    if from_utc is None and period in PERIOD_DELTAS:
+    if from_utc is None:
         norm_period, resolved_from, resolved_to = resolve_period_window(period, now_utc=now)
     else:
         norm_period, resolved_from, resolved_to = period, from_utc, now
