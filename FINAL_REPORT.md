@@ -58,7 +58,7 @@
 В соседнем локальном каталоге `/workspace/ai-gateway/verification/`:
 
 - Итоговые проверки 31 декабря: `final-tests.txt`, `demo-sim-recheck.txt`, `demo-local-recheck.txt`, `final-restore-recheck.txt`, `final-persistence.txt`, `supply-chain/final-run.txt`.
-- Чистая копия: `/workspace/ai-gateway/clean-run/`. Не публиковать, там есть локальные пароли.
+- Чистая копия: `verification/clean-run-demo.txt`, `verification/clean-run-restore.txt` относительно родительского каталога проекта. Временный стенд чистой копии после проверки удалён.
 - Более ранние проверки 27 декабря, которые не повторялись отдельными скриптами: `live-e2e-01-05.txt`, `section-09-live-local.txt`, `live-e2e-10-12.txt`, `sec14_sql_verification.json`. Соответствующие автоматические тесты вошли в финальный `make test`.
 
 ## Известные риски и ограничения
