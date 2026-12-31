@@ -67,7 +67,7 @@ jobs:
       - name: Check image runs as non-root
         run: |
           user="$(docker image inspect aisg-gateway-ci:local --format '{{.Config.User}}')"
-          test "$user" = "aisg"
+          test "$user" = "10001:10001"
       - name: Integration tests on disposable database
         env:
           POSTGRES_USER: aisg_app
@@ -75,8 +75,6 @@ jobs:
         run: |
           cp .env.example .env
           sed -i 's/CHANGE_ME_LOCAL_DB_PASSWORD/ci-local-only-password/' .env
-          # Локальный Compose-скрипт рассчитан на docker через sudo; в CI docker доступен напрямую.
-          sudo sed -i 's/sudo -n docker/docker/g' scripts/test_isolated.sh || sed -i 's/sudo -n docker/docker/g' scripts/test_isolated.sh
           mkdir -p ../verification/reports
           AISG_TEST_RUN_ID="ci-${GITHUB_RUN_ID}" bash scripts/test_isolated.sh
 

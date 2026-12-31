@@ -39,10 +39,103 @@ make up          # профиль sim: PostgreSQL, Keycloak, MCP, шлюз с и
 make up-ops      # дополнительно Prometheus и Grafana (http://127.0.0.1:23000)
 make test        # ruff, mypy, pytest + интеграционные тесты на одноразовой БД
 make demo        # демонстрационный сценарий на синтетических данных
-make demo-local  # тот же сценарий с реальной локальной моделью (make up-local)
+make model-pull   # одноразовая загрузка весов локальной модели, если их ещё нет
+make up-local    # запуск с реальной локальной моделью (сначала make down, если запущен sim)
+make demo-local  # тот же сценарий с реальной локальной моделью
+make backup      # резервная копия политик, черновиков и аудита
+make restore-check # восстановление в новую пустую БД и сравнение
 make down        # остановка стенда без удаления томов (данные сохраняются)
 ```
 
 Порты только на `127.0.0.1`: шлюз `28000`, Keycloak `28080`, Grafana `23000`. Метрики Prometheus (`9100`) доступны только во внутренней сети `aisg-ops-net`.
 
 Проверка поставки: `make supply-chain` (pip-audit, gitleaks, hadolint, actionlint, Trivy, SBOM Syft). Единственное исключение описано в `docs/supply_chain.md`.
+
+Docker используется напрямую, если текущий пользователь имеет к нему доступ, иначе через `sudo -n`. Для `make supply-chain` нужны uv и установленные в `PATH` утилиты gitleaks, hadolint, actionlint, Trivy и Syft.
+
+## Архитектура и поток запроса
+
+```mermaid
+flowchart LR
+  C[Клиент] -->|JWT RS256| GW[FastAPI шлюз]
+  GW -->|JWKS| KC[Keycloak 26]
+  GW --> Q[Квоты и аудит PostgreSQL 16]
+  GW -->|чистый запрос| M[Имитатор или LiteLLM -> Ollama]
+  GW -->|сервисный токен| MCP[MCP-сервер заявок]
+  P[Prometheus] -->|внутренняя сеть| GW
+  G[Grafana] --> P
+  G --> Q
+```
+
+1. Проверка JWT по JWKS (alg, iss, aud, exp, nbf) и RBAC; при сбое JWKS — отказ 503.
+2. Проверка размера запроса до разбора JSON, затем проверка схемы и атомарная минутная квота в PostgreSQL.
+3. Нормализация Unicode, блокировка секретов, маскирование email и телефона, повторная проверка чистого запроса.
+4. Вызов модели только с очищенным запросом; проверка недоверенного ответа.
+5. Запись allow-listed событий аудита до и после вызова модели; при недоступности аудита — отказ.
+
+## Границы доверия
+
+- Внешние порты только на `127.0.0.1`: шлюз `28000`, Keycloak `28080`, Grafana `23000`.
+- PostgreSQL, LiteLLM, Ollama, MCP и метрики `9100` находятся во внутренних сетях без публикации портов.
+- Клиент не задаёт system prompt, URL модели, ключи и роли; роли берутся только из проверенного токена.
+- Ответ модели и результат MCP считаются недоверенными данными.
+
+## Версия модели
+
+Локальная модель: Ollama `qwen2.5:0.5b` через LiteLLM (задаётся в `config/litellm/config.yaml`), единственный псевдоним `local-chat`. Профиль `sim` использует детерминированный имитатор.
+
+## Матрица прав
+
+| Роль | Чат | MCP tickets.read | MCP tickets.create_draft | Журнал аудита | Управление политиками |
+| --- | --- | --- | --- | --- | --- |
+| employee | да (local-chat) | да, только свои заявки | да, после подтверждения | нет | нет |
+| auditor | нет | нет | нет | да | нет |
+| admin | нет | нет | нет | нет | да |
+
+## Веб-панель
+
+`http://127.0.0.1:28000/ui/login` — вход по access token Keycloak. `auditor` видит обзор и журнал, `admin` — обзор и политики (черновик, сравнение, публикация, откат).
+
+## Демонстрация за три минуты
+
+```bash
+make setup && make up-ops
+make demo
+```
+
+Сценарий показывает обычный запрос, замену email, блокировку секрета, запрет чужой заявки и подтверждение черновика, затем открывает показатели и журнал. Команды повтора: `make demo`, `make backup`, `make restore-check`.
+
+## Известные ограничения
+
+- Поддерживается только текстовый нестриминговый формат `POST /v1/chat/completions`.
+- Детекция секретов и ПДн основана на правилах и не гарантирует обнаружение всех вариантов.
+- Сессия веб-панели создаётся по вставленному access token; полный браузерный OIDC-редирект не реализован.
+- GitHub Actions подготовлен локально, но удалённо не запускался.
+
+## Проверка утверждений и результаты
+
+```bash
+make test
+uv run pytest -v tests/test_09_security_proofs.py tests/test_08_audit_logging.py tests/test_16_static_delivery.py
+make demo
+make backup && make restore-check
+```
+
+| Утверждение | Как проверить |
+| --- | --- |
+| Запрещённый запрос не доходит до модели | `tests/test_09_security_proofs.py::test_02_denials_before_model_produce_zero_calls` |
+| Разрешённый запрос вызывает модель | `tests/test_09_security_proofs.py::test_01_allowed_request_positive_control` |
+| Исходные данные не попадают в журналы | `tests/test_08_audit_logging.py::test_unique_marker_never_leaks_into_logs_audit_or_error_responses`, шаг 7 в `make demo` |
+| Чужую заявку нельзя прочитать, а повторное подтверждение не создаёт второй черновик | `tests/test_10_mcp_access.py`, `tests/test_11_mcp_confirmation.py`, шаги 4 и 5 в `make demo` |
+| Панель и её стили доступны | `tests/test_16_static_delivery.py` |
+| Политики и аудит восстанавливаются из резервной копии | `make backup && make restore-check` |
+
+Сохранённые результаты локальных тестов: [основной набор](docs/verification/pytest-unit.xml), [интеграционные тесты PostgreSQL](docs/verification/pytest-integration.xml). Локальные результаты и состояние удалённого CI разделены в [итоговом отчёте](FINAL_REPORT.md).
+
+Порядок демонстрации на три минуты: около минуты на запуск `make demo`, затем около минуты на просмотр обзора под пользователем `auditor`, остальное время на поиск заблокированного запроса в журнале аудита (фильтр `SECRET_DETECTED`).
+
+Скриншоты панели на синтетических данных, сделанные 27 декабря 2026 года:
+
+![Обзор безопасности](docs/screenshots/overview.png)
+![Журнал аудита](docs/screenshots/audit.png)
+![Управление политиками](docs/screenshots/policies.png)

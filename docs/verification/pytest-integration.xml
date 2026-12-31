@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="0.488" timestamp="2026-12-31T11:03:08.229568+00:00"><testcase classname="tests.integration.test_postgres_integration" name="test_migrations_created_expected_schema_in_disposable_db" time="0.174" /><testcase classname="tests.integration.test_postgres_integration" name="test_audit_append_and_sql_aggregates_on_postgres" time="0.047" /></testsuite></testsuites>

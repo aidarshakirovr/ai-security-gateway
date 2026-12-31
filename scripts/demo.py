@@ -66,7 +66,8 @@ def chat(client: httpx.Client, tok: str, text: str) -> httpx.Response:
 def psql(sql: str) -> str:
     out = subprocess.check_output(
         [
-            "sudo", "-n", "docker", "compose", "exec", "-T", "postgres", "psql",
+            "bash", str(ROOT / "scripts" / "docker.sh"), "compose",
+            "exec", "-T", "postgres", "psql",
             "-U", ENV.get("POSTGRES_USER", "aisg_app"), "-d", ENV.get("POSTGRES_DB", "ai_gateway"),
             "-tAc", sql,
         ],
@@ -106,7 +107,8 @@ def main() -> int:
         body2 = r2.text
         check(
             "2. Замена email",
-            r2.status_code == 200 and marker_email not in body2,
+            r2.status_code == 200 and marker_email not in body2
+            and (args.profile != "sim" or "[EMAIL]" in body2),
             f"HTTP {r2.status_code}, исходный email в ответе: {marker_email in body2}",
         )
         rid_email = r2.headers.get("X-Request-ID", "")
@@ -176,6 +178,9 @@ def main() -> int:
             f"login {login.status_code}, overview {overview.status_code}, audit {audit_page.status_code}, "
             f"trace секрета {steps}",
         )
+        css = client.get(f"{GW}/static/style.css")
+        check("6a. Стили панели", css.status_code == 200 and "text/css" in css.headers.get("content-type", ""),
+              f"HTTP {css.status_code}")
         kpi_values = re.findall(r'class="kpi-value">(\d+)<', overview.text)
         print(f"[INFO] Показатели обзора (за всё время): {kpi_values}")
 
@@ -188,15 +193,15 @@ def main() -> int:
         cnt = psql(
             "SELECT count(*) FROM audit_events WHERE request_id IN "
             f"('{rid_email}', '{rid_secret}', '{rid_foreign}') AND "
-            f"(reason_code LIKE '%{pattern}%' OR user_alias LIKE '%{pattern}%');"
+            f"strpos(row_to_json(audit_events)::text, '{pattern}') > 0;"
         )
         leaks += int(cnt or 0)
     logs = subprocess.run(
-        ["sudo", "-n", "docker", "compose", "--profile", args.profile, "logs", "--no-color"],
+        ["bash", str(ROOT / "scripts" / "docker.sh"), "compose", "--profile", args.profile, "logs", "--no-color"],
         cwd=ROOT, capture_output=True, text=True,
     )
     log_hits = logs.stdout.count(marker_email) + logs.stdout.count(fake_key)
-    check("7. Проверка журналов на утечки", leaks == 0 and log_hits == 0, f"БД: {leaks}, логи контейнеров: {log_hits}")
+    check("7. Проверка журналов на утечки", logs.returncode == 0 and leaks == 0 and log_hits == 0, f"БД: {leaks}, логи контейнеров: {log_hits}")
 
     print("DEMO RESULT:", "ALL PASSED" if failures == 0 else f"{failures} FAILED")
     return 0 if failures == 0 else 1

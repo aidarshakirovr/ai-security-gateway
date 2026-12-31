@@ -15,7 +15,7 @@ mkdir -p "$EVIDENCE"
 
 set -a; source .env; set +a
 PG_USER="${POSTGRES_USER:-aisg_app}"
-COMPOSE=(sudo -n docker compose)
+COMPOSE=(bash "$PWD/scripts/docker.sh" compose)
 
 "${COMPOSE[@]}" up -d --wait postgres >/dev/null
 psql_admin() { "${COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d postgres "$@"; }

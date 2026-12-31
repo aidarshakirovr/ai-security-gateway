@@ -25,4 +25,4 @@ FastAPI Gateway (src/ai_security_gateway)
 
 ## Предварительная загрузка весов Ollama
 
-Перед запуском профиля `local` веса модели `qwen2.5:1.5b` (псевдоним `local-chat`) загружаются в Docker-том `aisg_aisg_ollama_data` и проверяются скриптом `scripts/check_ollama_model.sh`. Во время работы стенда контейнер `ollama` находится в сети `internal: true`.
+Перед запуском профиля `local` веса модели `qwen2.5:0.5b` (псевдоним `local-chat`) загружаются в Docker-том `aisg_aisg_ollama_data` и проверяются скриптом `scripts/check_ollama_model.sh`. Во время работы стенда контейнер `ollama` находится в сети `internal: true`.
