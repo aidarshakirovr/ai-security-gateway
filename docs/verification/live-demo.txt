@@ -1,0 +1,39 @@
+== Демо с имитатором ==
+[PASS] 0. /health/ready: 200 {"status":"ready","dependencies":{"policy":"ok","database":"ok","auth_jwks":"ok","model_backend":"ok"}}
+[PASS] 1. Обычный запрос: HTTP 200
+[PASS] 2. Замена email: HTTP 200, исходный email в ответе: False
+[PASS] 3. Блокировка секрета: HTTP 403 SECRET_DETECTED
+[PASS] 4. Запрет чужой заявки: HTTP 403 TICKET_ACCESS_DENIED
+[PASS] 5. Подтверждение черновика: proposal HTTP 201, confirm HTTP 200, повторное confirm HTTP 409
+[PASS] 6. Панель и журнал: login 303, overview 200, audit 200, trace секрета ['SECRET_DETECTED']
+[PASS] 6a. Стили панели: HTTP 200
+[PASS] 7. Проверка журналов на утечки: БД: 0, логи контейнеров: 0
+DEMO RESULT: ALL PASSED
+
+== Демо с локальной моделью Ollama ==
+[PASS] 0. /health/ready: 200 {"status":"ready","dependencies":{"policy":"ok","database":"ok","auth_jwks":"ok","model_backend":"ok"}}
+[PASS] 1. Обычный запрос: HTTP 200
+[PASS] 2. Замена email: HTTP 200, исходный email в ответе: False
+[PASS] 3. Блокировка секрета: HTTP 403 SECRET_DETECTED
+[PASS] 4. Запрет чужой заявки: HTTP 403 TICKET_ACCESS_DENIED
+[PASS] 5. Подтверждение черновика: proposal HTTP 201, confirm HTTP 200, повторное confirm HTTP 409
+[PASS] 6. Панель и журнал: login 303, overview 200, audit 200, trace секрета ['SECRET_DETECTED']
+[PASS] 6a. Стили панели: HTTP 200
+[PASS] 7. Проверка журналов на утечки: БД: 0, логи контейнеров: 0
+DEMO RESULT: ALL PASSED
+
+== Восстановление нескольких версий и черновика в чистой копии ==
+policy_versions|3|a12583fac158e65ad52dd0326cc9d69f
+policy_drafts|1|eed53809a2e91535a12cd03a2b3bba32
+audit_events|12|9d2e8b626194274879b66d20c65a40da
+1.0.0:false
+1.0.1:false
+1.0.2:true
+[restore] created empty database aisg_restore_check_1798714856_837865
+policy_versions|3|a12583fac158e65ad52dd0326cc9d69f
+policy_drafts|1|eed53809a2e91535a12cd03a2b3bba32
+audit_events|12|9d2e8b626194274879b66d20c65a40da
+1.0.0:false
+1.0.1:false
+1.0.2:true
+[restore] PASS: версии политик, содержимое таблиц и контрольные решения совпадают
