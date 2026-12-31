@@ -88,8 +88,11 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # v5.2.0
+        with:
+          python-version: "3.12"
       - name: Dependency audit
-        run: uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/reqs.txt && uvx pip-audit==2.7.3 -r /tmp/reqs.txt
+        run: uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/reqs.txt && uvx --python 3.12 pip-audit==2.7.3 -r /tmp/reqs.txt
       - name: Secret scan (gitleaks)
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o /tmp/gitleaks.tgz

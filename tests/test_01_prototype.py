@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from tests.conftest import TokenFactory
 
 from ai_security_gateway.adapters.simulator import SimulatorAdapter
 from ai_security_gateway.main import create_app
+from tests.conftest import TokenFactory
 
 
 @pytest.mark.asyncio

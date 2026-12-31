@@ -46,6 +46,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Cluster-wide audit roles are provisioned by the administrator, as in a normal migration.
+# The disposable test role remains unprivileged; migration 0002 reuses these roles.
+psql_admin <<'SQL' >/dev/null
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aisg_audit_writer') THEN
+        CREATE ROLE aisg_audit_writer NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aisg_audit_reader') THEN
+        CREATE ROLE aisg_audit_reader NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aisg_audit_retention') THEN
+        CREATE ROLE aisg_audit_retention NOLOGIN;
+    END IF;
+END
+$$;
+SQL
+
 "${COMPOSE[@]}" build gateway-sim >/dev/null
 "${COMPOSE[@]}" run --rm --no-deps \
   -e DATABASE_URL="postgresql+asyncpg://${TEST_ROLE}:${TEST_PASSWORD}@postgres:5432/${TEST_DB}" \
